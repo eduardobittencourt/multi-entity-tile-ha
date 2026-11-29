@@ -32,9 +32,9 @@
 3. Open **Settings → Dashboards → ⋮ → Resources** and add
    `/local/multi-entity-tile.js` as a **JavaScript Module**. If you manage
    resources in YAML, add this URL with `type: module`.
-4. If you created the `www` folder for this installation, restart Home
-   Assistant. Otherwise, if you edited YAML resources, select **Reload
-   resources** from the dashboard menu.
+4. If the `www` folder did not exist when Home Assistant last started, restart
+   Home Assistant so it can serve the file. Otherwise, if you edited YAML
+   resources, select **Reload resources** from the dashboard menu.
 5. Reload your browser to load the card.
 
 When upgrading a manual installation, replace `/config/www/multi-entity-tile.js`
