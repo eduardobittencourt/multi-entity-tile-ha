@@ -24,19 +24,18 @@ through to the underlying Tile card.
 
 ## Native controls and layout
 
-In the visual editor, click **Controls → Add native controls**, choose the
-target entity, and use **Add feature** to pick any Tile feature supported by
-that entity (such as brightness, cover position, select options, lock commands,
-button, or toggle). Each group can contain multiple features for the same
-entity.
+Expand **Controls** in the visual editor and select **Add control**. Choose
+the target entity, then use **Add feature** to pick a Tile feature it supports.
+Each control group can contain multiple features for the same entity. Use the
+pencil icon to reopen a group's entity, features, and visibility settings.
 
 - Drag a control group by its handle to reorder it, or focus the handle and
   press the **Up** / **Down** arrow keys.
-- In `inline` mode, the first feature sits beside the header and the remaining
-  features render below in rows of up to three columns. A single feature on the
-  final row stretches across the full width.
-- Setting `vertical: true` or `features_position: bottom` places all features
-  below the header.
+- With **Features position** set to **Inline**, the first visible feature sits
+  beside the header and the remaining features render below in rows of up to
+  three columns. A single feature on the final row stretches across the full width.
+- **Bottom** stacks all features below the header, one per row. The vertical
+  layout always uses this placement.
 - When swapping a control to an entity that does not support one or more
   configured features, the editor keeps the previously published control active
   until you remove the incompatible features and have at least one valid feature.
