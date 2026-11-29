@@ -29,7 +29,7 @@ const translations = {
       color: "Color",
       show_entity_picture: "Show entity picture",
       hide_state: "Hide state",
-      vertical: "Vertical layout",
+      content_layout: "Content layout",
       label: "Button label",
       accessible_label: "Accessible label",
       on_icon: "Active icon",
@@ -38,20 +38,31 @@ const translations = {
       data: "Action data",
     },
     ui: {
-      appearance: "Appearance and sources",
+      content: "Content",
+      content_layout_horizontal: "Horizontal",
+      content_layout_vertical: "Vertical",
       state_entity: "Entity",
       state_attribute: "Attribute",
       state_label: "Label",
       advanced_options: "Advanced options",
       controls_heading: "Controls",
-      add_native_controls: "Add native controls",
+      add_control: "Add control",
+      edit_control: "Edit control",
+      back: "Back",
       reorder_control: "Reorder control",
       reorder_control_title: "Drag or use the Up and Down arrow keys",
+      no_features_selected: "No features selected",
       visibility: "Visibility",
       visibility_count: (count) => `Visibility (${count} ${count === 1 ? "condition" : "conditions"})`,
       conditional: "Conditional",
       remove: "Remove",
       tile_features: "Tile features",
+      features_position: "Features position",
+      features_position_bottom: "Bottom",
+      features_position_bottom_description: "Displays all features stacked",
+      features_position_inline: "Inline",
+      features_position_inline_description: "Displays the first feature next to the title and the next ones below",
+      features_position_vertical_helper: "Always displayed at the bottom when vertical layout is enabled",
     },
     errors: {
       tile_load: "Could not load Home Assistant's Tile card.",
@@ -91,7 +102,7 @@ const translations = {
       color: "Cor",
       show_entity_picture: "Mostrar imagem da entidade",
       hide_state: "Ocultar estado",
-      vertical: "Layout vertical",
+      content_layout: "Layout do conteúdo",
       label: "Texto no botão",
       accessible_label: "Nome acessível",
       on_icon: "Ícone quando ativo",
@@ -100,20 +111,31 @@ const translations = {
       data: "Dados da ação",
     },
     ui: {
-      appearance: "Aparência e fontes",
+      content: "Conteúdo",
+      content_layout_horizontal: "Horizontal",
+      content_layout_vertical: "Vertical",
       state_entity: "Entidade",
       state_attribute: "Atributo",
       state_label: "Rótulo",
       advanced_options: "Opções avançadas",
       controls_heading: "Controles",
-      add_native_controls: "Adicionar controles nativos",
+      add_control: "Adicionar controle",
+      edit_control: "Editar controle",
+      back: "Voltar",
       reorder_control: "Reordenar controle",
       reorder_control_title: "Arraste ou use as setas para cima e para baixo",
+      no_features_selected: "Nenhum recurso selecionado",
       visibility: "Visibilidade",
       visibility_count: (count) => `Visibilidade (${count} ${count === 1 ? "condição" : "condições"})`,
       conditional: "Condicional",
       remove: "Remover",
       tile_features: "Recursos do Tile",
+      features_position: "Posição das funcionalidades",
+      features_position_bottom: "Inferior",
+      features_position_bottom_description: "Exibe todas as funcionalidades empilhadas",
+      features_position_inline: "Em linha",
+      features_position_inline_description: "Exibe a primeira funcionalidade ao lado do título e as próximas abaixo",
+      features_position_vertical_helper: "Sempre exibida na parte inferior quando o layout vertical está ativado",
     },
     errors: {
       tile_load: "Não foi possível carregar o Tile do Home Assistant.",
@@ -760,7 +782,9 @@ class MultiEntityTile extends HTMLElement {
 
   static async getConfigElement() {
     const tile = await loadNativeTile();
-    if (!customElements.get("hui-card-features-editor")) await tile.getConfigElement();
+    if (!customElements.get("hui-card-features-editor") || !customElements.get("ha-expansion-panel")) {
+      await tile.getConfigElement();
+    }
     if (!customElements.get(editorTag)) customElements.define(editorTag, MultiEntityTileEditor);
     return document.createElement(editorTag);
   }
@@ -941,29 +965,62 @@ function validateFeatureSupport(picker, control, lang = resolveLanguage()) {
   }
 }
 
+function contentLayout(config) {
+  return config.vertical ? "vertical" : "horizontal";
+}
+
+function contentFormData(config) {
+  return { ...config, content_layout: contentLayout(config) };
+}
+
 function contentSchema(config, lang = resolveLanguage()) {
   const { ui } = getStrings(lang);
   return [
     { name: "entity", selector: entitySelector, required: true },
     {
-      name: "",
+      name: "content",
+      flatten: true,
       type: "expandable",
-      title: ui.appearance,
+      title: ui.content,
+      icon: "mdi:text-short",
       schema: [
         { name: "title_entity", selector: entitySelector },
         { name: "name", selector: { entity_name: {} }, context: { entity: config.title_entity ? "title_entity" : "entity" } },
         { name: "icon_entity", selector: entitySelector },
-        { name: "icon", selector: iconSelector, context: { icon_entity: config.icon_entity ? "icon_entity" : "entity" } },
-        { name: "color", selector: { ui_color: { default_color: "state", include_state: true } } },
-        { name: "show_entity_picture", selector: { boolean: {} } },
-        { name: "vertical", selector: { boolean: {} } },
-        { name: "hide_state", selector: { boolean: {} } },
+        {
+          name: "",
+          type: "grid",
+          schema: [
+            { name: "icon", selector: iconSelector, context: { icon_entity: config.icon_entity ? "icon_entity" : "entity" } },
+            { name: "color", selector: { ui_color: { default_color: "state", include_state: true } } },
+            { name: "show_entity_picture", selector: { boolean: {} } },
+            { name: "hide_state", selector: { boolean: {} } },
+          ],
+        },
         { name: "states", selector: { object: { multiple: true, label_field: "entity", fields: {
           entity: field(ui.state_entity, entitySelector, true),
           attribute: field(ui.state_attribute, textSelector),
           label: field(ui.state_label, textSelector),
         } } } },
         { name: "more_info_entity", selector: entitySelector },
+        {
+          name: "content_layout",
+          required: true,
+          selector: {
+            select: {
+              mode: "box",
+              options: ["horizontal", "vertical"].map((value) => ({
+                label: ui[`content_layout_${value}`],
+                value,
+                image: {
+                  src: `/static/images/form/tile_content_layout_${value}.svg`,
+                  src_dark: `/static/images/form/tile_content_layout_${value}_dark.svg`,
+                  flip_rtl: true,
+                },
+              })),
+            },
+          },
+        },
       ],
     },
   ];
@@ -998,91 +1055,213 @@ function controlSchema(kind, services, lang = resolveLanguage()) {
   return schema;
 }
 
+function featuresPositionSchema(vertical, lang = resolveLanguage()) {
+  const { ui } = getStrings(lang);
+  return [
+    {
+      name: "features_position",
+      required: true,
+      selector: {
+        select: {
+          mode: "box",
+          options: ["bottom", "inline"].map((value) => ({
+            label: ui[`features_position_${value}`],
+            description: ui[`features_position_${value}_description`],
+            value,
+            image: {
+              src: `/static/images/form/tile_features_position_${value}.svg`,
+              src_dark: `/static/images/form/tile_features_position_${value}_dark.svg`,
+              flip_rtl: true,
+            },
+            disabled: Boolean(vertical) && value === "inline",
+          })),
+        },
+      },
+    },
+  ];
+}
+
 const editorTemplate = document.createElement("template");
 editorTemplate.innerHTML = `
   <style>
-    :host { display: grid; gap: 16px; }
-    h3 { margin: 0 0 8px; font-size: var(--ha-font-size-m, 1rem); }
-    .entries { display: grid; gap: 8px; }
-    details {
-      border: 1px solid var(--divider-color);
-      border-radius: var(--ha-border-radius-lg, 12px);
+    :host { display: block; }
+    [hidden] { display: none !important; }
+    .main-view { display: grid; gap: 16px; }
+    ha-expansion-panel {
+      display: block;
+      --expansion-panel-content-padding: 0;
+      border-radius: var(--ha-border-radius-md, 12px);
+      --ha-card-border-radius: var(--ha-border-radius-md, 12px);
     }
-    summary {
-      cursor: pointer;
-      padding: 12px;
-      overflow-wrap: anywhere;
+    ha-expansion-panel .panel-content { padding: 12px; }
+    ha-expansion-panel > *[slot="header"] {
+      margin: 0;
+      font-size: inherit;
+      font-weight: inherit;
     }
-    .handle {
+    ha-expansion-panel ha-icon[slot="leading-icon"] {
+      color: var(--secondary-text-color);
+    }
+    .controls-body { display: flex; flex-direction: column; }
+    .entries { display: flex; flex-direction: column; }
+    .feature { display: flex; align-items: center; }
+    .feature .handle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       border: 0;
       background: none;
-      color: var(--secondary-text-color);
+      padding: 0;
+      padding-inline-end: var(--ha-space-2, 8px);
+      color: var(--primary-text-color);
       cursor: move;
-      margin-inline: 4px 8px;
+      cursor: grab;
       touch-action: none;
     }
-    .caption { color: var(--secondary-text-color); font-size: 0.9em; }
-    .body { display: grid; gap: 8px; padding: 0 12px 8px; }
-    .visibility { border-radius: var(--ha-border-radius-md, 8px); }
-    .visibility > summary { padding: 10px 12px; font-weight: 500; }
-    .visibility-body { display: grid; gap: 8px; padding: 0 12px 12px; }
-    .tools { display: flex; flex-wrap: wrap; gap: 4px; }
+    .feature .handle > * { pointer-events: none; }
+    .feature-content {
+      min-height: var(--ha-space-15, 60px);
+      font-size: var(--ha-font-size-l, 1rem);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-grow: 1;
+      min-width: 0;
+      padding-block: 4px;
+    }
+    .feature-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .secondary {
+      font-size: var(--ha-font-size-s, 0.875rem);
+      color: var(--secondary-text-color);
+    }
+    .edit-icon,
+    .remove-icon {
+      --ha-icon-button-size: var(--ha-space-9, 36px);
+      color: var(--secondary-text-color);
+      flex-shrink: 0;
+    }
+    .add-control {
+      align-self: flex-start;
+      margin-top: var(--ha-space-2, 8px);
+    }
+    .features-form {
+      display: block;
+      margin-top: var(--ha-space-6, 24px);
+    }
+    .sub-view { display: grid; gap: 16px; }
+    .sub-header {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: var(--ha-font-size-l, 1.125rem);
+    }
+    .back-button { flex-shrink: 0; }
+    :host(:dir(rtl)) .back-button ha-icon { transform: scaleX(-1); }
+    .sub-title { overflow-wrap: anywhere; }
+    .control-detail { display: grid; gap: 16px; }
+    .visibility-body { display: grid; gap: 8px; }
     .hint { color: var(--error-color, #db4437); font-size: 0.9em; }
-    .add-control { margin-top: 8px; }
   </style>
-  <ha-form class="content"></ha-form>
-  <div class="hint config-hint" role="status" hidden></div>
-  <section class="controls-section">
-    <h3 class="controls-heading"></h3>
-    <ha-sortable handle-selector=".handle">
-      <div class="entries"></div>
-    </ha-sortable>
-    <ha-button class="add-control" appearance="outlined">
-      <ha-icon slot="start" icon="mdi:plus"></ha-icon>
-      <span class="add-control-label"></span>
-    </ha-button>
-  </section>
+  <div class="main-view">
+    <ha-form class="content"></ha-form>
+    <div class="hint config-hint" role="status" hidden></div>
+    <ha-expansion-panel class="controls-panel" outlined>
+      <ha-icon slot="leading-icon" icon="mdi:list-box"></ha-icon>
+      <h3 slot="header" class="controls-heading"></h3>
+      <div class="panel-content controls-body">
+        <ha-sortable handle-selector=".handle">
+          <div class="entries"></div>
+        </ha-sortable>
+        <ha-button class="add-control" appearance="filled" size="s">
+          <ha-icon slot="start" icon="mdi:plus" aria-hidden="true"></ha-icon>
+          <span class="add-control-label"></span>
+        </ha-button>
+        <ha-form class="features-form" hidden></ha-form>
+      </div>
+    </ha-expansion-panel>
+  </div>
+  <div class="sub-view" hidden>
+    <div class="sub-header">
+      <ha-icon-button class="back-button">
+        <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
+      </ha-icon-button>
+      <span class="sub-title"></span>
+    </div>
+    <div class="sub-body"></div>
+  </div>
 `;
 
-const entryTemplate = document.createElement("template");
-entryTemplate.innerHTML = `
-  <details>
-    <summary>
-      <button type="button" class="handle">
-        <ha-icon icon="mdi:drag-horizontal-variant"></ha-icon>
-      </button>
-      <strong></strong> <span class="caption"></span>
-    </summary>
-    <div class="body">
-      <ha-form></ha-form>
-      <details class="visibility">
-        <summary class="visibility-summary"></summary>
-        <div class="visibility-body"></div>
-      </details>
-      <div class="hint" role="status" hidden></div>
-      <div class="tools">
-        <ha-button data-action="remove" size="small" appearance="plain"></ha-button>
+const rowTemplate = document.createElement("template");
+rowTemplate.innerHTML = `
+  <div class="feature">
+    <button type="button" class="handle">
+      <ha-icon icon="mdi:drag-horizontal-variant" aria-hidden="true"></ha-icon>
+    </button>
+    <div class="feature-content">
+      <div class="feature-text">
+        <span class="feature-title"></span>
+        <span class="secondary"></span>
       </div>
     </div>
-  </details>
+    <ha-icon-button class="edit-icon" data-action="edit">
+      <ha-icon icon="mdi:pencil" aria-hidden="true"></ha-icon>
+    </ha-icon-button>
+    <ha-icon-button class="remove-icon" data-action="remove">
+      <ha-icon icon="mdi:delete" aria-hidden="true"></ha-icon>
+    </ha-icon-button>
+  </div>
+`;
+
+const detailTemplate = document.createElement("template");
+detailTemplate.innerHTML = `
+  <div class="control-detail">
+    <ha-form></ha-form>
+    <ha-expansion-panel class="visibility" outlined>
+      <ha-icon slot="leading-icon" icon="mdi:eye"></ha-icon>
+      <h3 slot="header" class="visibility-summary"></h3>
+      <div class="panel-content visibility-body"></div>
+    </ha-expansion-panel>
+    <div class="hint" role="status" hidden></div>
+  </div>
 `;
 
 class MultiEntityTileEditor extends HTMLElement {
   #hass;
   #lang = resolveLanguage();
   #config;
+  #mainView;
+  #subView;
+  #backButton;
+  #subTitle;
+  #subBody;
+  #controlsPanel;
   #form;
+  #featuresForm;
   #hint;
   #list;
   #entries = [];
+  #editingEntry = null;
 
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.append(editorTemplate.content.cloneNode(true));
+    root.append(document.importNode(editorTemplate.content, true));
+    this.#mainView = root.querySelector(".main-view");
+    this.#subView = root.querySelector(".sub-view");
+    this.#backButton = root.querySelector(".back-button");
+    this.#subTitle = root.querySelector(".sub-title");
+    this.#subBody = root.querySelector(".sub-body");
+    this.#controlsPanel = root.querySelector(".controls-panel");
     this.#form = root.querySelector(".content");
+    this.#featuresForm = root.querySelector(".features-form");
     this.#hint = root.querySelector(".config-hint");
     this.#form.schema = [];
+    this.#featuresForm.schema = [];
     this.#list = root.querySelector(".entries");
     const sortable = root.querySelector("ha-sortable");
     sortable.addEventListener("item-moved", (event) => {
@@ -1096,25 +1275,49 @@ class MultiEntityTileEditor extends HTMLElement {
       return Object.hasOwn(fields, name) ? fields[name] : undefined;
     };
     this.#form.addEventListener("value-changed", (event) => {
-      const config = { ...event.detail.value };
-      if (this.#config.controls !== undefined) config.controls = this.#config.controls;
+      event.stopPropagation();
+      if (!this.#config) return;
+      const { content_layout: layout, ...config } = event.detail.value;
+      if ((layout === "horizontal" || layout === "vertical") && layout !== contentLayout(config)) {
+        config.vertical = layout === "vertical";
+      }
+      config.controls = this.#config.controls;
+      config.features_position = this.#config.features_position;
       this.#publish(config);
     });
-    root.querySelector(".add-control").addEventListener("click", () => {
-      const entry = this.#appendControl({ type: "native", entity: this.#config.entity }, false);
-      entry.element.open = true;
-      entry.element.querySelector("summary").focus();
+    this.#featuresForm.computeLabel = ({ name }) =>
+      name === "features_position" ? getStrings(this.#lang).ui.features_position : undefined;
+    this.#featuresForm.computeHelper = ({ name }) =>
+      name === "features_position" && this.#config?.vertical
+        ? getStrings(this.#lang).ui.features_position_vertical_helper
+        : undefined;
+    this.#featuresForm.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      if (!this.#config || this.#config.vertical) return;
+      const nextPosition = event.detail.value?.features_position;
+      if (nextPosition !== "bottom" && nextPosition !== "inline") return;
+      if (nextPosition === featurePosition(this.#config)) return;
+      this.#publish({ ...this.#config, features_position: nextPosition }, { preserveFormDraft: !this.#hint.hidden });
     });
+    root.querySelector(".add-control").addEventListener("click", () => {
+      if (!this.#config) return;
+      const entry = this.#appendControl({ type: "native", entity: this.#config.entity }, false);
+      this.#syncFeaturesForm();
+      this.#openEntry(entry);
+    });
+    this.#backButton.addEventListener("click", () => this.#closeEntry({ restoreFocus: true }));
     this.#applyLanguage();
   }
 
   #applyLanguage() {
     const { ui } = getStrings(this.#lang);
     const root = this.shadowRoot;
-    root.querySelector(".controls-section").setAttribute("aria-label", ui.controls_heading);
+    this.#controlsPanel.setAttribute("aria-label", ui.controls_heading);
     root.querySelector(".controls-heading").textContent = ui.controls_heading;
-    root.querySelector(".add-control-label").textContent = ui.add_native_controls;
+    root.querySelector(".add-control-label").textContent = ui.add_control;
+    this.#backButton.label = ui.back;
     if (this.#config) this.#form.schema = contentSchema(this.#config, this.#lang);
+    this.#syncFeaturesForm();
     for (const entry of this.#entries) {
       this.#localizeEntryChrome(entry);
       entry.form.schema = controlSchema(entry.kind, this.#hass?.services, this.#lang);
@@ -1125,10 +1328,44 @@ class MultiEntityTileEditor extends HTMLElement {
 
   #localizeEntryChrome(entry) {
     const { ui } = getStrings(this.#lang);
-    const handle = entry.element.querySelector(".handle");
+    const handle = entry.row.querySelector(".handle");
     handle.setAttribute("aria-label", ui.reorder_control);
     handle.title = ui.reorder_control_title;
-    entry.element.querySelector('[data-action="remove"]').textContent = ui.remove;
+    entry.row.querySelector('[data-action="edit"]').label = ui.edit_control;
+    entry.row.querySelector('[data-action="remove"]').label = ui.remove;
+  }
+
+  #syncFeaturesForm() {
+    const hasItems = this.#entries.length > 0 ||
+      (this.#config?.features?.length ?? 0) > 0 ||
+      Boolean(this.#config?.features_position);
+    this.#featuresForm.hidden = !hasItems;
+    if (!this.#config) return;
+    this.#featuresForm.schema = featuresPositionSchema(Boolean(this.#config.vertical), this.#lang);
+    this.#featuresForm.data = { features_position: featurePosition(this.#config) };
+  }
+
+  #openEntry(entry) {
+    this.#editingEntry = entry;
+    this.#subBody.replaceChildren(entry.detail);
+    this.#mainView.hidden = true;
+    this.#subView.hidden = false;
+    this.#describe(entry, entry.form.data);
+    this.#backButton.focus();
+  }
+
+  #closeEntry({ restoreFocus = false } = {}) {
+    const previous = this.#editingEntry;
+    this.#editingEntry = null;
+    this.#subView.hidden = true;
+    this.#subBody.replaceChildren();
+    this.#mainView.hidden = false;
+    if (previous) {
+      this.#controlsPanel.expanded = true;
+      if (restoreFocus && this.#entries.includes(previous)) {
+        previous.row.querySelector('[data-action="edit"]').focus();
+      }
+    }
   }
 
   setConfig(config) {
@@ -1137,12 +1374,15 @@ class MultiEntityTileEditor extends HTMLElement {
     const keepEntries = sameConfig(config.controls, this.#config?.controls);
     this.#config = structuredClone(config);
     this.#form.schema = contentSchema(config, this.#lang);
-    this.#form.data = config;
+    this.#form.data = contentFormData(config);
     this.#hint.hidden = true;
-    if (keepEntries) return;
-    this.#list.replaceChildren();
-    this.#entries = [];
-    for (const control of config.controls ?? []) this.#appendControl(control, true);
+    if (!keepEntries) {
+      if (this.#editingEntry) this.#closeEntry();
+      this.#list.replaceChildren();
+      this.#entries = [];
+      for (const control of config.controls ?? []) this.#appendControl(control, true);
+    }
+    this.#syncFeaturesForm();
   }
 
   set hass(hass) {
@@ -1152,6 +1392,7 @@ class MultiEntityTileEditor extends HTMLElement {
     const langChanged = nextLang !== this.#lang;
     this.#lang = nextLang;
     this.#form.hass = hass;
+    this.#featuresForm.hass = hass;
     if (langChanged) this.#applyLanguage();
     for (const entry of this.#entries) {
       entry.form.hass = hass;
@@ -1170,10 +1411,11 @@ class MultiEntityTileEditor extends HTMLElement {
   }
 
   #appendControl(config, committed) {
-    const element = entryTemplate.content.firstElementChild.cloneNode(true);
-    const form = element.querySelector("ha-form");
+    const row = document.importNode(rowTemplate.content.firstElementChild, true);
+    const detail = document.importNode(detailTemplate.content.firstElementChild, true);
+    const form = detail.querySelector("ha-form");
     const kind = config.type || "button";
-    const entry = { element, form, kind, committed: committed ? config : undefined };
+    const entry = { row, detail, form, kind, committed: committed ? config : undefined };
     this.#localizeEntryChrome(entry);
     form.hass = this.#hass;
     form.schema = controlSchema(kind, this.#hass?.services, this.#lang);
@@ -1183,13 +1425,16 @@ class MultiEntityTileEditor extends HTMLElement {
       if (name === "entity") return fields.control_entity;
       return Object.hasOwn(fields, name) ? fields[name] : undefined;
     };
-    form.addEventListener("value-changed", (event) => this.#updateEntry(entry, event.detail.value));
-    if (kind === "native") this.#attachFeatureEditor(entry, config);
-    const visibilityPanel = element.querySelector(".visibility");
-    visibilityPanel.addEventListener("toggle", () => {
-      if (visibilityPanel.open) this.#attachVisibilityEditor(entry);
+    form.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      this.#updateEntry(entry, event.detail.value);
     });
-    const handle = element.querySelector(".handle");
+    if (kind === "native") this.#attachFeatureEditor(entry, config);
+    const visibilityPanel = detail.querySelector(".visibility");
+    visibilityPanel.addEventListener("expanded-will-change", (event) => {
+      if (event.detail.expanded) this.#attachVisibilityEditor(entry);
+    });
+    const handle = row.querySelector(".handle");
     handle.addEventListener("click", (event) => event.preventDefault());
     handle.addEventListener("keydown", (event) => {
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -1198,13 +1443,16 @@ class MultiEntityTileEditor extends HTMLElement {
       this.#moveControl(index, index + (event.key === "ArrowUp" ? -1 : 1));
       handle.focus();
     });
-    element.querySelector('[data-action="remove"]').addEventListener("click", () => {
-      element.remove();
+    row.querySelector('[data-action="edit"]').addEventListener("click", () => this.#openEntry(entry));
+    row.querySelector('[data-action="remove"]').addEventListener("click", () => {
+      row.remove();
       this.#entries.splice(this.#entries.indexOf(entry), 1);
+      if (this.#editingEntry === entry) this.#closeEntry();
+      this.#syncFeaturesForm();
       if (entry.committed) this.#publishControls();
     });
     this.#entries.push(entry);
-    this.#list.append(element);
+    this.#list.append(row);
     this.#describe(entry, config);
     return entry;
   }
@@ -1214,8 +1462,8 @@ class MultiEntityTileEditor extends HTMLElement {
     entry.loadingVisibility = true;
     const ready = await loadVisibilityEditor();
     entry.loadingVisibility = false;
-    if (!entry.element.isConnected || entry.visibilityEditor) return;
-    const body = entry.element.querySelector(".visibility-body");
+    if (!this.#entries.includes(entry) || entry.visibilityEditor) return;
+    const body = entry.detail.querySelector(".visibility-body");
     if (!ready) {
       const hint = document.createElement("div");
       hint.className = "hint";
@@ -1253,8 +1501,7 @@ class MultiEntityTileEditor extends HTMLElement {
       event.stopPropagation();
       const features = event.detail.features.filter(({ type }) => nativeFeatureType.test(type));
       if (features.length !== event.detail.features.length) return;
-      entry.form.data = { ...entry.form.data, features };
-      this.#updateEntry(entry, entry.form.data);
+      this.#updateEntry(entry, { ...entry.form.data, features });
     });
     picker.addEventListener("edit-detail-element", (event) => {
       event.stopPropagation();
@@ -1269,8 +1516,7 @@ class MultiEntityTileEditor extends HTMLElement {
           saveConfig: (feature) => {
             const features = [...picker.features];
             features[index] = feature;
-            entry.form.data = { ...entry.form.data, features };
-            this.#updateEntry(entry, entry.form.data);
+            this.#updateEntry(entry, { ...entry.form.data, features });
           },
         },
       }));
@@ -1279,32 +1525,39 @@ class MultiEntityTileEditor extends HTMLElement {
 
   #describe(entry, config) {
     const { controls, ui } = getStrings(this.#lang);
-    const { element, kind } = entry;
+    const { row, detail, kind } = entry;
     const obj = this.#hass?.states[config.entity];
     const name = obj ? this.#hass.formatEntityName(obj) : config.entity;
     const label = config.accessible_label || config.label || name;
-    element.querySelector("strong").textContent = label || controls[kind];
+    row.querySelector(".feature-title").textContent = label || controls[kind];
+    if (this.#editingEntry === entry) {
+      this.#subTitle.textContent = label || ui.edit_control;
+    }
     const features = Array.isArray(config.features) && config.features
       .map((feature) => feature?.type)
       .filter(Boolean)
       .map((type) => this.#hass?.localize(`ui.panel.lovelace.editor.features.types.${type}.label`) || type);
     const count = config.visibility?.length ?? 0;
-    const base = features?.length ? features.join(", ") : controls[kind];
+    const base = features?.length ? features.join(", ") :
+      kind === "native" ? ui.no_features_selected : controls[kind];
     const description = count ? `${base} · ${ui.conditional}` : base;
-    element.querySelector(".caption").textContent = label ? description : "";
-    element.querySelector(".visibility-summary").textContent = count
+    const secondary = row.querySelector(".secondary");
+    secondary.textContent = label ? description : "";
+    secondary.hidden = !label || !description;
+    detail.querySelector(".visibility-summary").textContent = count
       ? ui.visibility_count(count)
       : ui.visibility;
   }
 
   #updateEntry(entry, value) {
+    if (!this.#entries.includes(entry)) return;
     const control = { ...value, type: entry.kind };
     delete control.row;
     if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
     for (const key of Object.keys(control)) {
       if (control[key] === undefined || control[key] === "") delete control[key];
     }
-    const hint = entry.element.querySelector(".hint");
+    const hint = entry.detail.querySelector(".hint");
     entry.form.data = control;
     this.#describe(entry, control);
     if (entry.visibilityEditor) {
@@ -1356,8 +1609,8 @@ class MultiEntityTileEditor extends HTMLElement {
     if (!entry || !target || from === to) return;
     this.#entries.splice(from, 1);
     this.#entries.splice(to, 0, entry);
-    if (to < from) target.element.before(entry.element);
-    else target.element.after(entry.element);
+    if (to < from) target.row.before(entry.row);
+    else target.row.after(entry.row);
     this.#publishControls();
   }
 
@@ -1387,9 +1640,10 @@ class MultiEntityTileEditor extends HTMLElement {
       if (config.title_entity !== this.#config.title_entity || config.icon_entity !== this.#config.icon_entity) {
         this.#form.schema = contentSchema(config, this.#lang);
       }
-      this.#form.data = config;
+      this.#form.data = contentFormData(config);
     }
     this.#config = structuredClone(config);
+    this.#syncFeaturesForm();
     this.dispatchEvent(new CustomEvent("config-changed", {
       bubbles: true,
       composed: true,

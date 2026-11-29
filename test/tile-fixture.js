@@ -24,6 +24,28 @@ customElements.define("hui-card-features-editor", class extends HTMLElement {
 
 customElements.define("hui-card-visibility-editor", class extends HTMLElement {});
 
+customElements.define("ha-expansion-panel", class extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = '<button type="button"><slot name="header"></slot></button><div hidden><slot></slot></div>';
+    root.querySelector("button").addEventListener("click", () => {
+      const expanded = !this.expanded;
+      this.dispatchEvent(new CustomEvent("expanded-will-change", { detail: { expanded } }));
+      this.expanded = expanded;
+      this.dispatchEvent(new CustomEvent("expanded-changed", { detail: { expanded } }));
+    });
+  }
+
+  set expanded(value) {
+    this.shadowRoot.querySelector("div").hidden = !value;
+  }
+
+  get expanded() {
+    return !this.shadowRoot.querySelector("div").hidden;
+  }
+});
+
 customElements.define("hui-tile-card", class extends HTMLElement {
   constructor() {
     super();

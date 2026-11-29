@@ -41,13 +41,14 @@ test("editor holds incompatible controls in the draft and preserves compatible f
     const configs = [];
     editor.addEventListener("config-changed", ({ detail }) => configs.push(detail.config));
     const root = editor.shadowRoot;
-    const form = root.querySelector("details ha-form");
+    root.querySelector('[data-action="edit"]').click();
+    const form = root.querySelector(".control-detail ha-form");
     form.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...form.data, entity: "switch.desk" } },
     }));
     const before = configs.length;
-    const hint = root.querySelector("details .hint").textContent;
-    const draftEntity = root.querySelector("details strong").textContent;
+    const hint = root.querySelector(".control-detail .hint").textContent;
+    const draftEntity = root.querySelector(".sub-title").textContent;
     root.querySelector("hui-card-features-editor").dispatchEvent(new CustomEvent("features-changed", {
       detail: { features: [{ type: "toggle" }] },
     }));
@@ -73,14 +74,15 @@ test("editor retains the published control until a replacement is ready", async 
     const incomplete = { ...config, states: [{}] };
     mainForm.data = incomplete;
     mainForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: incomplete } }));
-    const form = root.querySelector("details ha-form");
+    root.querySelector('[data-action="edit"]').click();
+    const form = root.querySelector(".control-detail ha-form");
     form.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...original, entity: "sensor.progress" } },
     }));
     const picker = root.querySelector("hui-card-features-editor");
     picker.dispatchEvent(new CustomEvent("features-changed", { detail: { features: [] } }));
     const countBeforeReplacement = configs.length;
-    const waiting = root.querySelector("details .hint").textContent;
+    const waiting = root.querySelector(".control-detail .hint").textContent;
     picker.dispatchEvent(new CustomEvent("features-changed", { detail: { features: [{ type: "bar-gauge" }] } }));
     const draftPreserved = mainForm.data === incomplete && !root.querySelector(".config-hint").hidden;
     return { countBeforeReplacement, waiting, count: configs.length, draftPreserved, published: configs[0] };
@@ -102,8 +104,9 @@ test("removing a draft control leaves the saved configuration alone", async () =
     let events = 0;
     editor.addEventListener("config-changed", () => { events++; });
     const root = editor.shadowRoot;
-    root.querySelector(".add-control").dispatchEvent(new MouseEvent("click"));
-    root.querySelector('[data-action="remove"]').dispatchEvent(new MouseEvent("click"));
+    root.querySelector(".add-control").click();
+    root.querySelector(".back-button").click();
+    root.querySelector('[data-action="remove"]').click();
     return events;
   });
   assert.equal(emitted, 0);
@@ -115,8 +118,8 @@ test("editor keeps drafts for equivalent configurations and rejects incomplete s
     const config = { entity: "sensor.progress", name: "Washer", icon_entity: undefined };
     editor.setConfig(config);
     const root = editor.shadowRoot;
-    root.querySelector(".add-control").dispatchEvent(new MouseEvent("click"));
-    const entry = root.querySelector("details");
+    root.querySelector(".add-control").click();
+    const entry = root.querySelector(".control-detail");
     entry.querySelector("ha-form").dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { entity: "button.start" } },
     }));
@@ -127,7 +130,7 @@ test("editor keeps drafts for equivalent configurations and rejects incomplete s
     root.querySelector(".content").dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...config, states: [{}] } },
     }));
-    return { sameEntry: entry === root.querySelector("details"), open: entry.open, draftWarningHidden,
+    return { sameEntry: entry === root.querySelector(".control-detail"), open: !root.querySelector(".sub-view").hidden, draftWarningHidden,
       emitted, error: root.querySelector(".config-hint").textContent };
   });
   assert.equal(result.sameEntry, true);
@@ -135,6 +138,131 @@ test("editor keeps drafts for equivalent configurations and rejects incomplete s
   assert.equal(result.draftWarningHidden, true);
   assert.equal(result.emitted, 0);
   assert.match(result.error, /states/);
+});
+
+test("the controls panel opens one detail view and returns to the reorderable list", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass();
+    editor.setConfig({
+      entity: "sensor.progress",
+      features_position: "bottom",
+      controls: [
+        { type: "native", entity: "button.start", features: [{ type: "button" }] },
+        { type: "toggle", entity: "switch.desk" },
+      ],
+    });
+    const configs = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      configs.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    const panel = root.querySelector(".controls-panel");
+    const initiallyCollapsed = !panel.expanded;
+    panel.shadowRoot.querySelector("button").click();
+    root.querySelector('[data-action="edit"]').click();
+    const detailShown = root.querySelector(".main-view").hidden && !root.querySelector(".sub-view").hidden;
+    const picker = root.querySelector("hui-card-features-editor");
+    let nativeEditor;
+    editor.addEventListener("edit-sub-element", ({ detail }) => { nativeEditor = detail; }, { once: true });
+    picker.dispatchEvent(new CustomEvent("edit-detail-element", {
+      detail: { subElementConfig: { index: 0, elementConfig: picker.features[0] } },
+    }));
+    nativeEditor.saveConfig({ ...nativeEditor.config, action_name: "Start" });
+    const savedFeature = configs.at(-1).controls[0].features[0];
+    root.querySelector(".back-button").click();
+    const listShown = panel.expanded && !root.querySelector(".main-view").hidden &&
+      root.querySelector(".sub-view").hidden && !root.querySelector(".control-detail");
+    root.querySelector(".handle").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    const keyboardOrder = configs.at(-1).controls.map(({ entity }) => entity);
+    root.querySelector("ha-sortable").dispatchEvent(new CustomEvent("item-moved", {
+      detail: { oldIndex: 1, newIndex: 0 },
+    }));
+    await Promise.resolve();
+    const dragOrder = configs.at(-1).controls.map(({ entity }) => entity);
+    const rowOrder = [...root.querySelectorAll(".feature-title")].map(({ textContent }) => textContent);
+    root.querySelector('[data-action="remove"]').click();
+    root.querySelector('[data-action="edit"]').click();
+    const remainingEntity = root.querySelector(".control-detail ha-form").data.entity;
+    const positionPreserved = configs.every(({ features_position }) => features_position === "bottom");
+    return { initiallyCollapsed, detailShown, savedFeature, listShown, keyboardOrder, dragOrder, rowOrder,
+      remainingEntity, positionPreserved };
+  });
+  assert.equal(result.initiallyCollapsed, true);
+  assert.equal(result.detailShown, true);
+  assert.deepEqual(result.savedFeature, { type: "button", action_name: "Start" });
+  assert.equal(result.listShown, true);
+  assert.deepEqual(result.keyboardOrder, ["switch.desk", "button.start"]);
+  assert.deepEqual(result.dragOrder, ["button.start", "switch.desk"]);
+  assert.deepEqual(result.rowOrder, result.dragOrder);
+  assert.equal(result.remainingEntity, "switch.desk");
+  assert.equal(result.positionPreserved, true);
+});
+
+test("the position picker round-trips to the native layout and remembers inline in vertical mode", async () => {
+  const result = await page.evaluate(async () => {
+    const Card = customElements.get("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile");
+    const editor = await Card.getConfigElement();
+    const config = {
+      entity: "sensor.progress",
+      controls: [
+        { type: "native", entity: "button.start", features: [{ type: "button" }] },
+        { type: "native", entity: "switch.desk", features: [{ type: "toggle" }] },
+      ],
+    };
+    editor.setConfig(config);
+    card.setConfig(config);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const root = editor.shadowRoot;
+    const picker = root.querySelector(".features-form");
+    const content = root.querySelector(".content");
+    const published = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      card.setConfig(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const layout = () => {
+      const renderer = card.shadowRoot.querySelector("multi-entity-tile-renderer");
+      const { inline, below, columns } = renderer._featureLayout(renderer._config);
+      return { inline: inline.map(({ entity }) => entity), below: below.map(({ entity }) => entity), columns };
+    };
+    const change = (form, value) => form.dispatchEvent(new CustomEvent("value-changed", { detail: { value } }));
+    const defaultPosition = picker.data.features_position;
+    change(picker, { features_position: "bottom" });
+    const bottom = layout();
+    change(picker, { features_position: "inline" });
+    const inline = layout();
+    const { features_position, ...contentValue } = content.data;
+    const initialContentLayout = contentValue.content_layout;
+    change(content, { ...contentValue, content_layout: "vertical" });
+    const vertical = layout();
+    const verticalPosition = picker.data.features_position;
+    const inlineDisabled = picker.schema[0].selector.select.options[1].disabled;
+    change(picker, { features_position: "bottom" });
+    const countWhileVertical = published.length;
+    change(content, { ...content.data, content_layout: "horizontal" });
+    const restoredPosition = picker.data.features_position;
+    return { defaultPosition, bottom, inline, vertical, verticalPosition, inlineDisabled, initialContentLayout,
+      countWhileVertical, restoredPosition, restored: layout(), published };
+  });
+  assert.equal(result.defaultPosition, "inline");
+  assert.equal(result.initialContentLayout, "horizontal");
+  assert.deepEqual(result.bottom, { inline: [], below: ["button.start", "switch.desk"], columns: 1 });
+  assert.deepEqual(result.inline, { inline: ["button.start"], below: ["switch.desk"], columns: 1 });
+  assert.deepEqual(result.vertical, result.bottom);
+  assert.equal(result.verticalPosition, "bottom");
+  assert.equal(result.inlineDisabled, true);
+  assert.equal(result.countWhileVertical, 3);
+  assert.equal(result.restoredPosition, "inline");
+  assert.deepEqual(result.restored, result.inline);
+  assert.deepEqual(result.published.map(({ features_position }) => features_position),
+    ["bottom", "inline", "inline", "inline"]);
+  assert.deepEqual(result.published.map(({ vertical }) => vertical), [undefined, undefined, true, false]);
+  assert.ok(result.published.every((config) => !Object.hasOwn(config, "content_layout")));
 });
 
 test("card applies an updated configuration even if its caller reuses the object", async () => {
@@ -380,11 +508,11 @@ test("editor lazily mounts visibility editor, preserves conditions and removes e
     const configs = [];
     editor.addEventListener("config-changed", ({ detail }) => configs.push(detail.config));
     const root = editor.shadowRoot;
-    const entry = root.querySelector(".entries > details");
+    root.querySelector('[data-action="edit"]').click();
+    const entry = root.querySelector(".control-detail");
     const beforeOpen = Boolean(entry.querySelector("hui-card-visibility-editor"));
     const visPanel = entry.querySelector(".visibility");
-    visPanel.open = true;
-    visPanel.dispatchEvent(new Event("toggle"));
+    visPanel.shadowRoot.querySelector("button").click();
     await Promise.resolve();
     const visEd = entry.querySelector("hui-card-visibility-editor");
     const initialEntityId = visEd?.entityId;
@@ -395,7 +523,7 @@ test("editor lazily mounts visibility editor, preserves conditions and removes e
     }));
     const added = configs.at(-1)?.controls?.[0];
     const summaryWithCond = entry.querySelector(".visibility-summary").textContent;
-    const captionWithCond = entry.querySelector(".caption").textContent;
+    const captionWithCond = root.querySelector(".entries .secondary").textContent;
 
     visEd.dispatchEvent(new CustomEvent("value-changed", {
       bubbles: true,
@@ -437,18 +565,23 @@ test("editor and validation default to English and localize dynamically for pt-B
       }],
     });
     const root = editor.shadowRoot;
+    root.querySelector('[data-action="edit"]').click();
     const enHeading = root.querySelector(".controls-heading").textContent;
     const enAdd = root.querySelector(".add-control-label").textContent;
     const enVis = root.querySelector(".visibility-summary").textContent;
-    const enRemove = root.querySelector('[data-action="remove"]').textContent;
-    const enEntityLabel = root.querySelector(".content").computeLabel({ name: "entity" });
+    const enRemove = root.querySelector('[data-action="remove"]').label;
+    const form = root.querySelector(".content");
+    const enEntityLabel = form.computeLabel({ name: "entity" });
+    const enContent = form.schema[1].title;
 
     editor.hass = window.makeHass({ language: "pt-BR" });
     const ptHeading = root.querySelector(".controls-heading").textContent;
     const ptAdd = root.querySelector(".add-control-label").textContent;
     const ptVis = root.querySelector(".visibility-summary").textContent;
-    const ptRemove = root.querySelector('[data-action="remove"]').textContent;
-    const ptEntityLabel = root.querySelector(".content").computeLabel({ name: "entity" });
+    const ptRemove = root.querySelector('[data-action="remove"]').label;
+    const ptPositions = root.querySelector(".features-form").schema[0].selector.select.options.map(({ label }) => label);
+    const ptEntityLabel = form.computeLabel({ name: "entity" });
+    const ptContent = form.schema[1].title;
 
     const card = document.createElement("multi-entity-tile");
     card.hass = window.makeHass({ language: "pt-BR" });
@@ -460,22 +593,25 @@ test("editor and validation default to English and localize dynamically for pt-B
     }
 
     return {
-      enHeading, enAdd, enVis, enRemove, enEntityLabel,
-      ptHeading, ptAdd, ptVis, ptRemove, ptEntityLabel, ptError,
+      enHeading, enAdd, enVis, enRemove, enEntityLabel, enContent,
+      ptHeading, ptAdd, ptVis, ptRemove, ptEntityLabel, ptContent, ptPositions, ptError,
       cardMeta: window.customCards.find((entry) => entry.type === "multi-entity-tile"),
     };
   });
   assert.equal(result.enHeading, "Controls");
-  assert.equal(result.enAdd, "Add native controls");
+  assert.equal(result.enAdd, "Add control");
   assert.equal(result.enVis, "Visibility (1 condition)");
   assert.equal(result.enRemove, "Remove");
   assert.equal(result.enEntityLabel, "Primary entity");
+  assert.equal(result.enContent, "Content");
 
   assert.equal(result.ptHeading, "Controles");
-  assert.equal(result.ptAdd, "Adicionar controles nativos");
+  assert.equal(result.ptAdd, "Adicionar controle");
   assert.equal(result.ptVis, "Visibilidade (1 condição)");
   assert.equal(result.ptRemove, "Remover");
   assert.equal(result.ptEntityLabel, "Entidade principal");
+  assert.equal(result.ptContent, "Conteúdo");
+  assert.deepEqual(result.ptPositions, ["Inferior", "Em linha"]);
   assert.match(result.ptError, /entidade válida/);
   assert.equal(result.cardMeta?.name, "Multi-Entity Tile");
 });
