@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.1.0 — 2026-11-29
+
 - Initial open-source release of Multi-Entity Tile (`custom:multi-entity-tile`).
 - Independent entity sources for icon, title, more-info target, multiple
   displayed states, and native Tile features from any entity.
