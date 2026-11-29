@@ -7,17 +7,17 @@
 - **Home Assistant 2026.11.3 or newer.**
 - A Lovelace dashboard with resource loading enabled.
 
-## HACS (recommended)
+## Home Assistant Marketplace (recommended)
 
-1. Open **HACS** in Home Assistant.
-2. Open the overflow menu (**⋮**) → **Custom repositories**.
-3. Add `https://github.com/eduardobittencourt/multi-entity-tile-ha` with
-   category **Dashboard**.
-4. Find **Multi-Entity Tile** in HACS and click **Download**.
-5. Reload your browser when HACS prompts you to refresh cached resources.
+1. Open **Settings → Marketplace → Add from link**.
+2. Connect GitHub if prompted, then enter
+   `https://github.com/eduardobittencourt/multi-entity-tile-ha` and select
+   **Dashboard** if asked for a category.
+3. Open **Multi-Entity Tile**, select **Install**, and reload your browser.
 
-HACS registers `/hacsfiles/multi-entity-tile-ha/multi-entity-tile.js`
-automatically and updates it when you download newer releases.
+The Marketplace registers the versioned JavaScript module automatically
+when dashboard resources are managed in the UI. If you manage resources in
+YAML, use the module URL shown in the install dialog.
 
 ## Manual installation
 

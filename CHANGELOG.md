@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.1.1 — 2026-11-29
+
+- Align the visual editor with the native Tile editor, including layout
+  settings and a dedicated detail view for each control group.
+- Allow control groups below the Tile header even when the first native
+  feature is displayed inline.
+- Preserve saved visibility conditions if the native condition editor
+  fails to load.
+
 ## 0.1.0 — 2026-11-29
 
 - Initial open-source release of Multi-Entity Tile (`custom:multi-entity-tile`).

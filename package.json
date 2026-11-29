@@ -1,6 +1,6 @@
 {
   "name": "multi-entity-tile-ha",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Multi-entity Tile card for Home Assistant Lovelace with native Tile features and per-control visibility",
   "license": "MIT",
