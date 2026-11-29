@@ -1,0 +1,58 @@
+name: Bug report
+description: Report a reproducible problem with the Multi-Entity Tile card
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include access tokens, private URLs, personal addresses, or Home
+        Assistant backups. Use synthetic entity names when sharing YAML.
+  - type: input
+    id: card-version
+    attributes:
+      label: Card version
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: home-assistant-version
+    attributes:
+      label: Home Assistant version
+      placeholder: 2026.11.3
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser or Companion App
+      placeholder: Chrome 145 on desktop / Home Assistant Companion for iOS
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: Card YAML configuration
+      description: Provide a minimal, sanitized YAML configuration that reproduces the issue.
+      render: yaml
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce, expected behavior, and actual behavior
+      description: Include whether the issue occurs on the dashboard, in the visual editor, or both.
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Browser console errors
+      description: Optional sanitized console output. Remove private hostnames and tokens.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy
+      options:
+        - label: I reviewed this report and removed private URLs, tokens, and personal data.
+          required: true

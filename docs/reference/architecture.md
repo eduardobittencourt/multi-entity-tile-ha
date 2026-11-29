@@ -1,0 +1,48 @@
+# Architecture
+
+[Documentation index](../README.md)
+
+`multi-entity-tile.js` is a self-contained browser ES script registering four
+custom elements:
+
+- `multi-entity-tile` (`MultiEntityTile`): public Lovelace card element. Owns
+  configuration validation, selective `hass` update filtering, per-control
+  visibility observers, grid sizing, and mounting the inner Tile renderer.
+- `multi-entity-tile-renderer` (`createTileRenderer`): subclass adapter around
+  Home Assistant's `hui-tile-card`. Translates multi-entity sources into a
+  native Tile configuration, renders alternate `state-display` lists when
+  needed, and adjusts the native feature grid to up to three columns below an
+  inline feature.
+- `multi-entity-tile-feature` (`MultiEntityFeature`): feature wrapper mounted
+  by the Tile's `hui-card-features` container. Delegates native features to
+  `hui-card-feature` with an explicit `{ entity_id }` context, or renders
+  `ha-control-button` for legacy control types.
+- `multi-entity-tile-visibility`: hidden observer element used to evaluate
+  per-control `visibility` rules. Reuses `hui-card`'s condition mixin when
+  present, falling back to a self-contained evaluator when unavailable.
+- `multi-entity-tile-editor` (`MultiEntityTileEditor`): lazily loaded visual
+  editor using Home Assistant's `ha-form`, `ha-sortable`,
+  `hui-card-features-editor`, and `hui-card-visibility-editor`.
+
+## Update filtering
+
+Home Assistant passes a new `hass` reference on every state change across the
+entire instance. `MultiEntityTile`:
+
+1. Tracks only the declared entity IDs (`entity`, `icon_entity`,
+   `title_entity`, `more_info_entity`, `states`, and `controls`) plus entities
+   referenced by `visibility` conditions (and `person.*` only when a `location`
+   condition is present).
+2. Compares shared formatting/context keys (`locale`, `language`, `localize`,
+   `entities`, `devices`, `areas`, `floors`, `services`, `config`, `user`,
+   `connected`, `themes`, `connection`) and tracked entity references.
+3. Forwards `hass` to observers or the inner Tile renderer only when a relevant
+   reference changes, keeping existing DOM nodes intact between updates.
+
+## Visibility deduplication and layout updates
+
+Controls that share identical visibility conditions (and current-entity context)
+share a single `multi-entity-tile-visibility` observer element. Visibility
+changes are batched via `queueMicrotask`; if the resulting visible control mask
+changes the card's grid dimensions, the card dispatches `card-updated` so
+Lovelace Sections recalculates card height.

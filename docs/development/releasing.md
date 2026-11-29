@@ -1,0 +1,46 @@
+# Release preparation
+
+[Documentation index](../README.md)
+
+Multi-Entity Tile is distributed as a HACS Dashboard plugin (`category: plugin`).
+Keep HACS validation enabled in `.github/workflows/validate.yml` without ignored
+checks.
+
+## Publishing a release
+
+1. Update `version` in `package.json`, `CHANGELOG.md`, and (if minimum HA
+   support changed) `hacs.json` and `README.md`.
+2. Merge the release preparation pull request to `main` after all required
+   checks pass.
+3. Push the matching annotated or lightweight tag (`vX.Y.Z` for `package.json`
+   version `X.Y.Z`).
+4. Run the **Publish card release** workflow (`.github/workflows/release.yml`)
+   from `main` in GitHub Actions, entering the tag and whether it is a
+   prerelease.
+
+The workflow checks that the tag matches `package.json`, runs a syntax check,
+creates a draft GitHub release, attaches `multi-entity-tile.js` as a release
+asset, and publishes only after the upload succeeds. Existing published releases
+are never overwritten.
+
+## HACS release asset and download count
+
+`hacs.json` declares `filename: "multi-entity-tile.js"`, `content_in_root: true`,
+and `hide_default_branch: true`. HACS prefers the matching release asset when
+present and derives the displayed download count from that GitHub release
+asset's download counter.
+
+Use prerelease tags (`vX.Y.ZbN` with `package.json` `X.Y.ZbN` and
+`prerelease: true`) for beta testing without changing `latest`.
+
+## Submitting to the HACS default catalog
+
+Once the first stable release is published and tested through HACS custom
+repositories:
+
+1. Verify `HACS` validation passes on `main` with zero warnings or ignored
+   checks.
+2. Open a pull request against `hacs/default` adding
+   `eduardobittencourt/multi-entity-tile-ha` to the `plugin` list.
+3. After acceptance, update the HACS badge and installation section in
+   `README.md` from custom repository to default catalog.

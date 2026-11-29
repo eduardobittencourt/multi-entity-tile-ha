@@ -1,0 +1,129 @@
+# Configuration
+
+[Documentation index](../README.md)
+
+## Top-level options
+
+| Field | Behavior |
+| --- | --- |
+| `entity` | **Required.** Primary entity. Used as fallback whenever an optional source is omitted. |
+| `icon_entity`, `icon` | Dynamic entity driving the icon and optional explicit icon override. Tapping the icon follows the native Tile action (for example toggling a light) or `icon_tap_action`. |
+| `title_entity`, `name` | Entity driving the card title and optional native Tile `name` configuration. |
+| `more_info_entity` | Entity opened when tapping the card header/state (unless `tap_action` is explicitly configured). |
+| `states` | Ordered list of state entries (`entity`, optional `attribute`, optional `label`). Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
+| `controls` | Ordered list of control groups. Native groups use `type: native`, `entity`, native Tile `features`, and optional `visibility` conditions. |
+| `color` | Native Tile color selector. Defaults to the state color of the icon entity. |
+| `show_entity_picture` | Displays the icon entity picture instead of the icon. |
+| `hide_state` | Hides the secondary state line. |
+| `vertical` | Switches the Tile card to vertical layout and places all features below the header. |
+| `features_position` | Native Tile option (`inline` or `bottom`). Defaults to `inline` when `controls` are configured and `vertical` is false. |
+
+Additional native Tile options (such as `tap_action`, `icon_tap_action`,
+`hold_action`, `double_tap_action`, `time_format`, and `features`) are passed
+through to the underlying Tile card.
+
+## Native controls and layout
+
+In the visual editor, click **Controls → Add native controls**, choose the
+target entity, and use **Add feature** to pick any Tile feature supported by
+that entity (such as brightness, cover position, select options, lock commands,
+button, or toggle). Each group can contain multiple features for the same
+entity.
+
+- Drag a control group by its handle to reorder it, or focus the handle and
+  press the **Up** / **Down** arrow keys.
+- In `inline` mode, the first feature sits beside the header and the remaining
+  features render below in rows of up to three columns. A single feature on the
+  final row stretches across the full width.
+- Setting `vertical: true` or `features_position: bottom` places all features
+  below the header.
+- When swapping a control to an entity that does not support one or more
+  configured features, the editor keeps the previously published control active
+  until you remove the incompatible features and have at least one valid feature.
+
+## Per-control visibility
+
+Each control group includes a **Visibility** section powered by Home Assistant's
+native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
+`location`, `template`, `sun`, `zone`, `device`, `and`, `or`, `not`).
+
+- Hidden controls are removed from the Tile layout and the card recalculates its
+  grid height automatically.
+- In dashboard edit preview mode, all controls stay visible so you can inspect
+  and modify them.
+
+## Examples
+
+### Standing desk with lock-gated memory presets
+
+```yaml
+type: custom:multi-entity-tile
+entity: cover.standing_desk
+icon_entity: cover.standing_desk
+title_entity: cover.standing_desk
+name:
+  type: device
+color: purple
+states:
+  - entity: sensor.standing_desk_height
+controls:
+  - type: native
+    entity: lock.standing_desk_child_lock
+    features:
+      - type: lock-commands
+  - type: native
+    entity: button.standing_desk_memory_1
+    features:
+      - type: button
+        action_name: "1"
+    visibility:
+      - condition: state
+        entity_id: lock.standing_desk_child_lock
+        state: unlocked
+  - type: native
+    entity: button.standing_desk_memory_2
+    features:
+      - type: button
+        action_name: "2"
+    visibility:
+      - condition: state
+        entity_id: lock.standing_desk_child_lock
+        state: unlocked
+  - type: native
+    entity: button.standing_desk_memory_3
+    features:
+      - type: button
+        action_name: "3"
+    visibility:
+      - condition: state
+        entity_id: lock.standing_desk_child_lock
+        state: unlocked
+```
+
+### Washer-dryer with progress, cycle selector, and start button
+
+```yaml
+type: custom:multi-entity-tile
+entity: sensor.washer_progress
+name: Washer & Dryer
+icon: mdi:washing-machine
+features_position: bottom
+states:
+  - entity: sensor.washer_progress
+  - entity: sensor.washer_progress_percent
+controls:
+  - type: native
+    entity: select.washer_cycle
+    features:
+      - type: select-options
+        style: dropdown
+  - type: native
+    entity: input_boolean.washer_extra_spin
+    features:
+      - type: toggle
+  - type: native
+    entity: button.washer_start
+    features:
+      - type: button
+        action_name: Start
+```

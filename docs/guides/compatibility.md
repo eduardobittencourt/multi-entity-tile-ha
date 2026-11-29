@@ -1,0 +1,32 @@
+# Compatibility
+
+[Documentation index](../README.md)
+
+## Home Assistant versions
+
+| Version | Status | Notes |
+| --- | --- | --- |
+| **2026.11.3** | Verified | Verified against live Home Assistant frontend APIs (`hui-tile-card`, `hui-card-features-editor`, `hui-card-visibility-editor`, `hui-card`). |
+| Earlier versions | Untested | Earlier versions may lack `hui-card-visibility-editor` or use different internal Tile layout methods. |
+
+## Localization
+
+- **Primary language:** English (`en`), used by default for the card picker
+  metadata, visual editor labels, and validation errors.
+- **Localized:** Brazilian Portuguese (`pt-BR` / `pt`), selected automatically
+  from `hass.locale.language` or `hass.language`.
+- Native Tile feature names and condition editor strings follow Home Assistant's
+  own frontend translations.
+
+## Known limits
+
+- The card extends `hui-tile-card` and wraps `_featureLayout` and
+  `_featureRows` to support three-column rows below an inline feature. If a
+  future Home Assistant release renames or removes those internal methods,
+  three-column layout falls back to native Tile behavior until updated.
+- When `hui-card`'s internal condition mixin is unavailable (for example in
+  minimal test harnesses or changed frontend builds), per-control visibility
+  falls back to an evaluator supporting `state`, `numeric_state`, `user`,
+  `screen`, `and`, `or`, and `not`.
+- Browser and Companion App caching can keep an older module loaded after an
+  upgrade until the frontend is reloaded.

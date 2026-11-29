@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest a capability or improvement for Multi-Entity Tile
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What do you want to accomplish?
+      description: Describe the dashboard use case and why native Tile options are not enough.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Proposed behavior
+      description: Describe the expected YAML/editor behavior and any alternatives considered.
+    validations:
+      required: true

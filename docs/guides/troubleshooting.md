@@ -1,0 +1,43 @@
+# Troubleshooting
+
+[Documentation index](../README.md)
+
+## Card does not appear or shows "Custom element doesn't exist"
+
+1. Confirm the resource is registered under **Settings → Dashboards → ⋮ →
+   Resources** as a **JavaScript Module** (not a stylesheet).
+2. Confirm the path matches your installation method:
+   - HACS: `/hacsfiles/multi-entity-tile-ha/multi-entity-tile.js`
+   - Manual: `/local/multi-entity-tile.js`
+3. Perform a hard reload in the browser or clear frontend cache in the Home
+   Assistant Companion App.
+
+## "Could not load Home Assistant's Tile card"
+
+This message appears if Home Assistant's `hui-tile-card` custom element could
+not be loaded via `window.loadCardHelpers()`. Reload the dashboard and check
+the browser developer console for frontend errors or incompatible Home Assistant
+versions.
+
+## Control changes are not saved after switching an entity
+
+When you change the entity of a native control group in the visual editor, the
+editor checks feature compatibility against the new entity:
+
+- Remove any incompatible features listed in the warning message.
+- If the feature list becomes empty, add at least one feature supported by the
+  new entity.
+- Until the replacement is valid, the previously saved control stays active on
+  the card so your dashboard does not break mid-edit.
+
+## Conditional control stays visible while editing
+
+This is intentional: in dashboard edit preview mode (`preview = true`), all
+controls remain visible so you can inspect and configure them. Exit edit mode to
+observe live `visibility` evaluation.
+
+## Reporting issues safely
+
+Before opening a bug report, remove private hostnames, access tokens, and
+personal entity names. Use synthetic entity IDs (for example `light.desk` or
+`sensor.progress`) in the YAML reproduction.

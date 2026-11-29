@@ -1,0 +1,69 @@
+name: Publish card release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing reviewed version tag (for example v0.1.0)
+        type: string
+        required: true
+      prerelease:
+        description: Publish as a beta/prerelease without changing latest
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: card-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Package before publishing
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          node -e '
+            const tag = process.env.RELEASE_TAG;
+            if (!tag || tag.length > 65 || !/^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.+_-]*$/.test(tag)) {
+              throw new Error("Invalid release tag");
+            }
+          '
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: source
+          persist-credentials: false
+      - name: Verify package version and stage release asset
+        working-directory: source
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const version = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            if (process.env.RELEASE_TAG !== `v${version}`) {
+              throw new Error(`Release tag ${process.env.RELEASE_TAG} does not match package.json version ${version}`);
+            }
+          '
+          node --check multi-entity-tile.js
+          cp multi-entity-tile.js "$RUNNER_TEMP/multi-entity-tile.js"
+      - name: Create draft, attach asset, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+        run: bash trusted/scripts/publish_release.sh "$RUNNER_TEMP/multi-entity-tile.js"

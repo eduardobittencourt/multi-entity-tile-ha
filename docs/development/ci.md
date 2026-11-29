@@ -1,0 +1,42 @@
+# CI and analysis
+
+[Documentation index](../README.md)
+
+`.github/workflows/validate.yml` defines HACS plugin validation (`HACS`),
+Playwright regression tests with LCOV coverage (`Tests`), and SonarQube Cloud
+analysis (`SonarQube scan`). `.github/workflows/codeql.yml` analyzes JavaScript
+and GitHub Actions with `security-extended` queries.
+
+Use the workflow files and `package.json` as the authoritative source for pinned
+action SHAs, Node version, and check names.
+
+## Security boundaries in CI
+
+- All third-party GitHub Actions are pinned to full commit SHAs and restricted
+  by the repository's Actions allowlist with SHA pinning enforced.
+- Workflows declare `permissions: contents: read` at the top level and pass
+  `persist-credentials: false` to `actions/checkout`.
+- `SONAR_TOKEN` is stored as a GitHub repository secret and is never exposed to
+  untrusted fork pull requests. The `SonarQube scan` job runs on `main`,
+  `workflow_dispatch`, and same-repository pull requests only.
+- Dependabot updates `npm` and `github-actions` weekly; PRs are reviewed and
+  merged manually and never trigger releases automatically.
+
+## SonarQube Cloud setup
+
+Analysis settings live in `sonar-project.properties`; review settings live in
+`.coderabbit.yaml`.
+
+1. Bind `eduardobittencourt/multi-entity-tile-ha` in SonarQube Cloud under the
+   `eduardobittencourt` organization with CI-based analysis (leave automatic
+   analysis disabled).
+2. Configure the built-in **Sonar way** quality gate and `previous_version`
+   new-code period.
+3. Save the project token in the repository's `SONAR_TOKEN` secret.
+4. Keep both `SonarQube scan` (GitHub Actions) and `SonarCloud Code Analysis`
+   (SonarQube Cloud GitHub App) aligned with the `Protect main` ruleset once
+   bound.
+
+CI supplies `package.json`'s `version`, full Git history (`fetch-depth: 0`),
+and `coverage/lcov.info` produced by `npm run test:coverage`. The scanner uses
+`-Dsonar.qualitygate.wait=true` so rejected quality gates fail the job.

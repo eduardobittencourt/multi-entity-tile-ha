@@ -1,0 +1,65 @@
+const featureTypes = {
+  "button.start": ["button"],
+  "sensor.progress": ["bar-gauge"],
+  "light.desk": ["toggle", "light-brightness"],
+  "switch.desk": ["toggle"],
+  "lock.desk": ["lock-commands"],
+};
+
+window.makeHass = ({ language = "en" } = {}) => ({
+  language,
+  locale: { language },
+  states: Object.fromEntries(Object.keys(featureTypes).map((entity_id) =>
+    [entity_id, { entity_id, state: entity_id === "lock.desk" ? "locked" : "off" }])),
+  user: { id: "user-1" },
+  formatEntityName: ({ entity_id }) => entity_id,
+  localize: (key) => key,
+});
+
+customElements.define("hui-card-features-editor", class extends HTMLElement {
+  _supportsFeatureType(type) {
+    return featureTypes[this.context.entity_id]?.includes(type) ?? false;
+  }
+});
+
+customElements.define("hui-card-visibility-editor", class extends HTMLElement {});
+
+customElements.define("hui-tile-card", class extends HTMLElement {
+  constructor() {
+    super();
+    this.renderRoot = this.attachShadow({ mode: "open" });
+    this.renderRoot.innerHTML = '<ha-tile-info></ha-tile-info><hui-card-features slot="features"></hui-card-features>';
+    this.hassWrites = 0;
+  }
+
+  setConfig(config) {
+    this._config = { icon_tap_action: { action: "toggle" }, ...config };
+    this.renderRoot.querySelector("hui-card-features").columns = this._featureLayout(config).columns;
+  }
+
+  getGridOptions() {
+    const { below, columns } = this._featureLayout(this._config ?? {});
+    const rows = 1 + Math.ceil(below.length / Math.max(columns, 1));
+    return { columns: 6, rows, min_columns: this._config?.features?.length ? 12 : 6, min_rows: rows };
+  }
+
+  _featureLayout(config) {
+    const features = config.features ?? [];
+    if (config.features_position !== "inline") return { inline: [], below: features, columns: 1 };
+    return { inline: features.slice(0, 1), below: features.slice(1), columns: Math.min(2, features.length - 1) };
+  }
+
+  set hass(value) {
+    this._hass = value;
+    this.hassWrites++;
+    this.willUpdate();
+    this.updated();
+  }
+
+  get hass() {
+    return this._hass;
+  }
+
+  willUpdate() {}
+  updated() {}
+});

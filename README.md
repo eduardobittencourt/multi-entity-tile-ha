@@ -1,0 +1,124 @@
+<h1 align="center">Multi-Entity Tile for Home Assistant</h1>
+
+<p align="center">A Lovelace Tile card with independent entity sources for the icon, title, states, and native Tile features, including per-control visibility conditions.</p>
+
+[![Validate](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml/badge.svg)](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
+[![License MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+[Documentation](docs/README.md) · [Releases](https://github.com/eduardobittencourt/multi-entity-tile-ha/releases) · [Changelog](CHANGELOG.md)
+
+## Features
+
+- Independent entity sources for the icon (`icon_entity`), title
+  (`title_entity`), more-info target (`more_info_entity`), displayed states
+  (`states`), and each control group (`controls`).
+- Renders through Home Assistant's native `hui-tile-card`, preserving native
+  sizing, spacing, typography, icons, and state colors.
+- Supports native Tile card features from any entity, up to three columns per
+  row below the header in inline mode.
+- Per-control visibility using Home Assistant's native condition editor
+  (`state`, `numeric_state`, `user`, `screen`, `time`, `location`, `template`,
+  `sun`, `zone`, `device`, `and`, `or`, `not`), with automatic card-height
+  adjustment.
+- Visual editor with entity pickers, native feature configuration, drag-and-drop
+  and keyboard reordering, and English (`en`) / Brazilian Portuguese (`pt-BR`)
+  localization.
+- Zero runtime dependencies and no build step: a single JavaScript module with
+  selective `hass` update filtering.
+
+## Requirements
+
+- **Home Assistant 2026.11.3 or newer.**
+- A Lovelace dashboard using Home Assistant's built-in Tile card and frontend
+  card features.
+
+## Installation
+
+Install through **HACS** as a custom repository (category: **Dashboard** /
+**Plugin**):
+
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
+
+1. Open **HACS → ⋮ → Custom repositories**, add
+   `https://github.com/eduardobittencourt/multi-entity-tile-ha` with category
+   **Dashboard**, and download the latest release.
+2. Reload your browser when prompted by HACS.
+3. Add **Multi-Entity Tile** in the dashboard card picker or use
+   `type: custom:multi-entity-tile` in YAML.
+
+See [installation](docs/guides/installation.md) for manual `/config/www/` setup
+and [migration notes](docs/guides/migrations.md) for legacy control configs.
+
+## Configuration
+
+Use the visual editor or configure the card directly in YAML:
+
+```yaml
+type: custom:multi-entity-tile
+entity: light.living_room
+icon_entity: light.floor_lamp
+title_entity: light.living_room_group
+states:
+  - entity: light.living_room
+    attribute: brightness
+  - entity: sensor.living_room_power
+controls:
+  - type: native
+    entity: switch.accent_lights
+    features:
+      - type: toggle
+  - type: native
+    entity: light.living_room
+    features:
+      - type: light-brightness
+    visibility:
+      - condition: state
+        entity_id: light.living_room
+        state: "on"
+```
+
+See the [configuration guide](docs/guides/configuration.md) for all fields,
+layout rules, visibility conditions, and additional YAML examples.
+
+## Compatibility and limitations
+
+- Verified against **Home Assistant 2026.11.3** frontend APIs. See the
+  [compatibility guide](docs/guides/compatibility.md) for details.
+- The card extends Home Assistant's internal `hui-tile-card` element and
+  reuses `hui-card-features-editor` and `hui-card-visibility-editor`. Future
+  Home Assistant frontend refactors to internal Tile layout hooks
+  (`_featureLayout`, `_featureRows`) may require an update.
+- Legacy control types (`button`, `toggle`, `action`, `more-info`) remain
+  supported for existing cards, while new controls created in the visual editor
+  use native Tile features.
+- In editor preview mode, all controls stay visible regardless of their
+  `visibility` conditions so you can inspect and edit them.
+
+## Support and security
+
+Start with [troubleshooting](docs/guides/troubleshooting.md) and use the
+repository's issue forms for reproducible reports. Remove personal entity
+identifiers, private URLs, and access tokens before sharing YAML or logs.
+
+The card runs strictly inside the Home Assistant frontend using the existing
+authenticated session and makes no external network requests. Report
+vulnerabilities privately through [SECURITY.md](SECURITY.md).
+
+## Contributing
+
+Bug reports, documentation improvements, localization updates, and code
+contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md),
+[development](docs/development/testing.md), and the
+[Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Support
+
+If this project has been useful to you, consider
+[sponsoring my open-source work](https://github.com/sponsors/eduardobittencourt).
+Your support helps me keep building and maintaining these projects.
+
+## License and attribution
+
+Original code is [MIT licensed](LICENSE). This independent community project is
+not affiliated with or endorsed by Home Assistant or Nabu Casa.
