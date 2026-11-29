@@ -42,7 +42,9 @@ Install through **Settings → Marketplace** as a custom repository in the
 
 1. Open the link above or use **Add from link** in the Marketplace, then
    install the latest release.
-2. Reload your browser to load the dashboard resource.
+2. If you manage dashboard resources in YAML, add the module URL shown in
+   the install dialog. If Home Assistant asks for a restart after installation,
+   complete that repair. Then reload your browser.
 3. Add **Multi-Entity Tile** in the dashboard card picker or use
    `type: custom:multi-entity-tile` in YAML.
 

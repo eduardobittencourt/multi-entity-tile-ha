@@ -13,11 +13,14 @@
 2. Connect GitHub if prompted, then enter
    `https://github.com/eduardobittencourt/multi-entity-tile-ha` and select
    **Dashboard** if asked for a category.
-3. Open **Multi-Entity Tile**, select **Install**, and reload your browser.
-
-The Marketplace registers the versioned JavaScript module automatically
-when dashboard resources are managed in the UI. If you manage resources in
-YAML, use the module URL shown in the install dialog.
+3. Open **Multi-Entity Tile** and select **Install**.
+4. If you manage dashboard resources in YAML, add the module URL shown in
+   the install dialog to your YAML resources with `type: module`. The
+   Marketplace registers the resource automatically when dashboard resources
+   are managed in the UI.
+5. If the `www` folder did not exist when Home Assistant started, complete
+   the repair under **Settings → System → Repairs** to restart Home Assistant.
+   Then reload your browser to load the card.
 
 ## Manual installation
 
