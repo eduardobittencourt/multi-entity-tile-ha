@@ -29,7 +29,6 @@ const translations = {
       color: "Color",
       show_entity_picture: "Show entity picture",
       hide_state: "Hide state",
-      content_layout: "Content layout",
       label: "Button label",
       accessible_label: "Accessible label",
       on_icon: "Active icon",
@@ -38,9 +37,6 @@ const translations = {
       data: "Action data",
     },
     ui: {
-      content: "Content",
-      content_layout_horizontal: "Horizontal",
-      content_layout_vertical: "Vertical",
       state_entity: "Entity",
       state_attribute: "Attribute",
       state_label: "Label",
@@ -57,12 +53,6 @@ const translations = {
       conditional: "Conditional",
       remove: "Remove",
       tile_features: "Tile features",
-      features_position: "Features position",
-      features_position_bottom: "Bottom",
-      features_position_bottom_description: "Displays all features stacked",
-      features_position_inline: "Inline",
-      features_position_inline_description: "Displays the first feature next to the title and the next ones below",
-      features_position_vertical_helper: "Always displayed at the bottom when vertical layout is enabled",
     },
     errors: {
       tile_load: "Could not load Home Assistant's Tile card.",
@@ -102,7 +92,6 @@ const translations = {
       color: "Cor",
       show_entity_picture: "Mostrar imagem da entidade",
       hide_state: "Ocultar estado",
-      content_layout: "Layout do conteúdo",
       label: "Texto no botão",
       accessible_label: "Nome acessível",
       on_icon: "Ícone quando ativo",
@@ -111,9 +100,6 @@ const translations = {
       data: "Dados da ação",
     },
     ui: {
-      content: "Conteúdo",
-      content_layout_horizontal: "Horizontal",
-      content_layout_vertical: "Vertical",
       state_entity: "Entidade",
       state_attribute: "Atributo",
       state_label: "Rótulo",
@@ -130,12 +116,6 @@ const translations = {
       conditional: "Condicional",
       remove: "Remover",
       tile_features: "Recursos do Tile",
-      features_position: "Posição das funcionalidades",
-      features_position_bottom: "Inferior",
-      features_position_bottom_description: "Exibe todas as funcionalidades empilhadas",
-      features_position_inline: "Em linha",
-      features_position_inline_description: "Exibe a primeira funcionalidade ao lado do título e as próximas abaixo",
-      features_position_vertical_helper: "Sempre exibida na parte inferior quando o layout vertical está ativado",
     },
     errors: {
       tile_load: "Não foi possível carregar o Tile do Home Assistant.",
@@ -954,6 +934,51 @@ class MultiEntityTile extends HTMLElement {
 
 const editorTag = `${tag}-editor`;
 
+const layoutLabels = {
+  content: { en: "Content", "pt-BR": "Conteúdo" },
+  content_layout: { en: "Content layout", "pt-BR": "Layout do conteúdo" },
+  features_position: { en: "Features position", "pt-BR": "Posição das funcionalidades" },
+  verticalHint: {
+    en: "Always displayed at the bottom when vertical layout is enabled",
+    "pt-BR": "Sempre exibida na parte inferior quando o layout vertical está ativado",
+  },
+};
+
+const layoutOptions = {
+  content_layout: {
+    horizontal: { label: { en: "Horizontal", "pt-BR": "Horizontal" } },
+    vertical: { label: { en: "Vertical", "pt-BR": "Vertical" } },
+  },
+  features_position: {
+    bottom: {
+      label: { en: "Bottom", "pt-BR": "Inferior" },
+      description: { en: "Displays all features stacked", "pt-BR": "Exibe todas as funcionalidades empilhadas" },
+    },
+    inline: {
+      label: { en: "Inline", "pt-BR": "Em linha" },
+      description: {
+        en: "Displays the first feature next to the title and the next ones below",
+        "pt-BR": "Exibe a primeira funcionalidade ao lado do título e as próximas abaixo",
+      },
+    },
+  },
+};
+
+function layoutSelector(name, lang, disabledOption) {
+  const options = Object.entries(layoutOptions[name]).map(([value, { label, description }]) => ({
+    label: label[lang],
+    description: description?.[lang],
+    value,
+    image: {
+      src: `/static/images/form/tile_${name}_${value}.svg`,
+      src_dark: `/static/images/form/tile_${name}_${value}_dark.svg`,
+      flip_rtl: true,
+    },
+    disabled: value === disabledOption,
+  }));
+  return { name, required: true, selector: { select: { mode: "box", options } } };
+}
+
 function validateFeatureSupport(picker, control, lang = resolveLanguage()) {
   const { errors } = getStrings(lang);
   if (!picker.hass?.states[control.entity] || typeof picker._supportsFeatureType !== "function") {
@@ -981,7 +1006,7 @@ function contentSchema(config, lang = resolveLanguage()) {
       name: "content",
       flatten: true,
       type: "expandable",
-      title: ui.content,
+      title: layoutLabels.content[lang],
       icon: "mdi:text-short",
       schema: [
         { name: "title_entity", selector: entitySelector },
@@ -1003,24 +1028,7 @@ function contentSchema(config, lang = resolveLanguage()) {
           label: field(ui.state_label, textSelector),
         } } } },
         { name: "more_info_entity", selector: entitySelector },
-        {
-          name: "content_layout",
-          required: true,
-          selector: {
-            select: {
-              mode: "box",
-              options: ["horizontal", "vertical"].map((value) => ({
-                label: ui[`content_layout_${value}`],
-                value,
-                image: {
-                  src: `/static/images/form/tile_content_layout_${value}.svg`,
-                  src_dark: `/static/images/form/tile_content_layout_${value}_dark.svg`,
-                  flip_rtl: true,
-                },
-              })),
-            },
-          },
-        },
+        layoutSelector("content_layout", lang),
       ],
     },
   ];
@@ -1053,32 +1061,6 @@ function controlSchema(kind, services, lang = resolveLanguage()) {
   if (kind === "action") presentation.push({ name: "data", selector: { object: {} } });
   schema.push({ name: "", type: "expandable", title: ui.advanced_options, schema: presentation });
   return schema;
-}
-
-function featuresPositionSchema(vertical, lang = resolveLanguage()) {
-  const { ui } = getStrings(lang);
-  return [
-    {
-      name: "features_position",
-      required: true,
-      selector: {
-        select: {
-          mode: "box",
-          options: ["bottom", "inline"].map((value) => ({
-            label: ui[`features_position_${value}`],
-            description: ui[`features_position_${value}_description`],
-            value,
-            image: {
-              src: `/static/images/form/tile_features_position_${value}.svg`,
-              src_dark: `/static/images/form/tile_features_position_${value}_dark.svg`,
-              flip_rtl: true,
-            },
-            disabled: Boolean(vertical) && value === "inline",
-          })),
-        },
-      },
-    },
-  ];
 }
 
 const editorTemplate = document.createElement("template");
@@ -1271,6 +1253,7 @@ class MultiEntityTileEditor extends HTMLElement {
       queueMicrotask(() => this.#moveControl(oldIndex, newIndex));
     });
     this.#form.computeLabel = ({ name }) => {
+      if (name === "content_layout") return layoutLabels.content_layout[this.#lang];
       const { fields } = getStrings(this.#lang);
       return Object.hasOwn(fields, name) ? fields[name] : undefined;
     };
@@ -1286,10 +1269,10 @@ class MultiEntityTileEditor extends HTMLElement {
       this.#publish(config);
     });
     this.#featuresForm.computeLabel = ({ name }) =>
-      name === "features_position" ? getStrings(this.#lang).ui.features_position : undefined;
+      name === "features_position" ? layoutLabels.features_position[this.#lang] : undefined;
     this.#featuresForm.computeHelper = ({ name }) =>
       name === "features_position" && this.#config?.vertical
-        ? getStrings(this.#lang).ui.features_position_vertical_helper
+        ? layoutLabels.verticalHint[this.#lang]
         : undefined;
     this.#featuresForm.addEventListener("value-changed", (event) => {
       event.stopPropagation();
@@ -1341,7 +1324,8 @@ class MultiEntityTileEditor extends HTMLElement {
       Boolean(this.#config?.features_position);
     this.#featuresForm.hidden = !hasItems;
     if (!this.#config) return;
-    this.#featuresForm.schema = featuresPositionSchema(Boolean(this.#config.vertical), this.#lang);
+    const disabledOption = this.#config.vertical ? "inline" : undefined;
+    this.#featuresForm.schema = [layoutSelector("features_position", this.#lang, disabledOption)];
     this.#featuresForm.data = { features_position: featurePosition(this.#config) };
   }
 
@@ -1432,7 +1416,9 @@ class MultiEntityTileEditor extends HTMLElement {
     if (kind === "native") this.#attachFeatureEditor(entry, config);
     const visibilityPanel = detail.querySelector(".visibility");
     visibilityPanel.addEventListener("expanded-will-change", (event) => {
-      if (event.detail.expanded) this.#attachVisibilityEditor(entry);
+      if (event.detail.expanded) {
+        this.#attachVisibilityEditor(entry).catch(() => this.#showVisibilityEditorError(entry));
+      }
     });
     const handle = row.querySelector(".handle");
     handle.addEventListener("click", (event) => event.preventDefault());
@@ -1463,12 +1449,8 @@ class MultiEntityTileEditor extends HTMLElement {
     const ready = await loadVisibilityEditor();
     entry.loadingVisibility = false;
     if (!this.#entries.includes(entry) || entry.visibilityEditor) return;
-    const body = entry.detail.querySelector(".visibility-body");
     if (!ready) {
-      const hint = document.createElement("div");
-      hint.className = "hint";
-      hint.textContent = getStrings(this.#lang).errors.visibility_editor_load;
-      body.replaceChildren(hint);
+      this.#showVisibilityEditorError(entry);
       return;
     }
     const editor = document.createElement("hui-card-visibility-editor");
@@ -1485,7 +1467,14 @@ class MultiEntityTileEditor extends HTMLElement {
       this.#updateEntry(entry, next);
     });
     entry.visibilityEditor = editor;
-    body.replaceChildren(editor);
+    entry.detail.querySelector(".visibility-body").replaceChildren(editor);
+  }
+
+  #showVisibilityEditorError(entry) {
+    const hint = document.createElement("div");
+    hint.className = "hint";
+    hint.textContent = getStrings(this.#lang).errors.visibility_editor_load;
+    entry.detail.querySelector(".visibility-body").replaceChildren(hint);
   }
 
   #attachFeatureEditor(entry, config) {
@@ -1538,8 +1527,8 @@ class MultiEntityTileEditor extends HTMLElement {
       .filter(Boolean)
       .map((type) => this.#hass?.localize(`ui.panel.lovelace.editor.features.types.${type}.label`) || type);
     const count = config.visibility?.length ?? 0;
-    const base = features?.length ? features.join(", ") :
-      kind === "native" ? ui.no_features_selected : controls[kind];
+    const fallback = kind === "native" ? ui.no_features_selected : controls[kind];
+    const base = features?.length ? features.join(", ") : fallback;
     const description = count ? `${base} · ${ui.conditional}` : base;
     const secondary = row.querySelector(".secondary");
     secondary.textContent = label ? description : "";
