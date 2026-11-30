@@ -56,7 +56,20 @@ customElements.define("hui-tile-card", class extends HTMLElement {
 
   setConfig(config) {
     this._config = { icon_tap_action: { action: "toggle" }, ...config };
-    this.renderRoot.querySelector("hui-card-features").columns = this._featureLayout(config).columns;
+    const features = this.renderRoot.querySelector("hui-card-features");
+    features.columns = this._featureLayout(config).columns;
+    const customFeatures = (config.features ?? []).filter(({ type }) => type.startsWith("custom:"));
+    customFeatures.forEach((feature, index) => {
+      const tag = feature.type.slice("custom:".length);
+      const current = features.children[index];
+      // Native feature slots can retain the widget for an unchanged type at the same index.
+      if (current?.localName === tag) return;
+      const widget = document.createElement(tag);
+      widget.setConfig(feature);
+      if (current) current.replaceWith(widget);
+      else features.append(widget);
+    });
+    while (features.children.length > customFeatures.length) features.lastElementChild.remove();
   }
 
   getGridOptions() {
@@ -74,6 +87,7 @@ customElements.define("hui-tile-card", class extends HTMLElement {
   set hass(value) {
     this._hass = value;
     this.hassWrites++;
+    for (const feature of this.renderRoot.querySelector("hui-card-features").children) feature.hass = value;
     this.willUpdate();
     this.updated();
   }
