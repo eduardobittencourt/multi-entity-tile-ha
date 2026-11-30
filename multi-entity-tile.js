@@ -828,8 +828,7 @@ class MultiEntityTile extends HTMLElement {
   }
 
   #computeVisibilityMask() {
-    if (this.#preview) return "preview";
-    return (this.#config?.controls ?? []).map((_, index) => (this.#visibilityByIndex[index] === false ? "0" : "1")).join("");
+    return this.#visibilityByIndex.map((visible) => (this.#preview || visible !== false ? "1" : "0")).join("");
   }
 
   #scheduleVisibilityRefresh() {
@@ -851,7 +850,8 @@ class MultiEntityTile extends HTMLElement {
     this.#visibilityMask = nextMask;
     if (!this.#tile || !this.#config) return;
     const prevGrid = this.getGridOptions();
-    this.#tile.configure(this.#effectiveConfig());
+    // Native Tile can reuse feature widgets by position and retain their previous entity bindings.
+    this.#mountTile();
     const nextGrid = this.getGridOptions();
     if (nextGrid.rows !== prevGrid.rows || nextGrid.min_columns !== prevGrid.min_columns ||
         nextGrid.columns !== prevGrid.columns) {

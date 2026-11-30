@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep visible controls bound to their configured entities when a conditional
+  control is hidden or shown.
+
 ## 0.1.1 — 2026-11-29
 
 - Align the visual editor with the native Tile editor, including layout

@@ -409,9 +409,13 @@ test("card updates conditional controls dynamically, deduplicates observers and 
     const hass = window.makeHass();
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const renderer = card.shadowRoot.querySelector("multi-entity-tile-renderer");
+    const getRenderer = () => card.shadowRoot.querySelector("multi-entity-tile-renderer");
+    const getObserver = () => card.shadowRoot.querySelector("multi-entity-tile-visibility");
+    const featureCount = () => getRenderer()._config.features.length;
+    const renderer = getRenderer();
+    const observer = getObserver();
     const observerCount = card.shadowRoot.querySelectorAll("multi-entity-tile-visibility").length;
-    const lockedCount = renderer._config.features.length;
+    const lockedCount = featureCount();
     const lockedRows = card.getGridOptions().rows;
 
     let cardUpdates = 0;
@@ -421,23 +425,28 @@ test("card updates conditional controls dynamically, deduplicates observers and 
       card.hass = { ...hass, states: { ...hass.states, "sensor.other": { state: String(i) } } };
     }
     const unrelatedWrites = renderer.hassWrites - writesBefore;
+    const sameRenderer = renderer === getRenderer();
 
     card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
-    const unlockedCount = renderer._config.features.length;
+    const unlockedCount = featureCount();
     const unlockedRows = card.getGridOptions().rows;
-    const sameRenderer = renderer === card.shadowRoot.querySelector("multi-entity-tile-renderer");
+    const unlockedRenderer = getRenderer();
+    card.preview = true;
+    const previewKeepsVisibleRenderer = unlockedRenderer === getRenderer() && getRenderer().inert;
+    card.preview = false;
 
     card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "locked" } } };
-    const relockedCount = renderer._config.features.length;
+    const relockedCount = featureCount();
 
     card.preview = true;
-    const previewCount = renderer._config.features.length;
+    const previewCount = featureCount();
     card.preview = false;
-    const afterPreviewCount = renderer._config.features.length;
+    const afterPreviewCount = featureCount();
+    const sameObserver = observer === getObserver();
     card.remove();
     return {
       observerCount, lockedCount, lockedRows, unrelatedWrites, unlockedCount, unlockedRows,
-      sameRenderer, relockedCount, previewCount, afterPreviewCount, cardUpdates,
+      sameRenderer, sameObserver, previewKeepsVisibleRenderer, relockedCount, previewCount, afterPreviewCount, cardUpdates,
     };
   });
   assert.deepEqual(result, {
@@ -448,11 +457,53 @@ test("card updates conditional controls dynamically, deduplicates observers and 
     unlockedCount: 4,
     unlockedRows: 2,
     sameRenderer: true,
+    sameObserver: true,
+    previewKeepsVisibleRenderer: true,
     relockedCount: 1,
     previewCount: 4,
     afterPreviewCount: 1,
     cardUpdates: 4,
   });
+});
+
+test("visible controls retain their own feature type and entity when a middle control is hidden", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile");
+    document.body.append(card);
+    card.setConfig({
+      entity: "sensor.progress",
+      controls: [
+        { type: "native", entity: "switch.desk", features: [{ type: "toggle" }] },
+        {
+          type: "native", entity: "light.desk", features: [{ type: "light-brightness" }],
+          visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }],
+        },
+        { type: "native", entity: "button.start", features: [{ type: "button" }] },
+      ],
+    });
+    const hass = window.makeHass();
+    const setSwitch = (state) => {
+      card.hass = { ...hass, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state } } };
+    };
+    const controlBindings = () => {
+      const renderer = card.shadowRoot.querySelector("multi-entity-tile-renderer");
+      return Array.from(renderer.renderRoot.querySelectorAll("multi-entity-tile-feature"), (wrapper) => {
+        const widget = wrapper.shadowRoot.querySelector("hui-card-feature");
+        return [widget.context.entity_id, widget.feature.type];
+      });
+    };
+    setSwitch("on");
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const initial = controlBindings();
+    setSwitch("off");
+    const hidden = controlBindings();
+    setSwitch("on");
+    return { initial, hidden, restored: controlBindings() };
+  });
+  const visible = [["switch.desk", "toggle"], ["light.desk", "light-brightness"], ["button.start", "button"]];
+  assert.deepEqual(result.initial, visible);
+  assert.deepEqual(result.hidden, [["switch.desk", "toggle"], ["button.start", "button"]]);
+  assert.deepEqual(result.restored, visible);
 });
 
 test("visibility fallback evaluates numeric_state, user, logical groups and current entity", async () => {
@@ -484,12 +535,12 @@ test("visibility fallback evaluates numeric_state, user, logical groups and curr
     hass.states["sensor.progress"] = { entity_id: "sensor.progress", state: "50" };
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const renderer = card.shadowRoot.querySelector("multi-entity-tile-renderer");
-    const whileSwitchOff = renderer._config.features.length;
+    const featureCount = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")._config.features.length;
+    const whileSwitchOff = featureCount();
     card.hass = { ...hass, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state: "on" } } };
-    const whileAllMet = renderer._config.features.length;
+    const whileAllMet = featureCount();
     card.hass = { ...hass, user: { id: "other-user" }, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state: "on" } } };
-    const wrongUser = renderer._config.features.length;
+    const wrongUser = featureCount();
     card.remove();
     return { whileSwitchOff, whileAllMet, wrongUser };
   });
