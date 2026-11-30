@@ -249,7 +249,7 @@ function validateControl(control, lang = resolveLanguage()) {
 function serviceFor(control, stateObj) {
   if (!stateObj || stateObj.state === "unavailable") return;
   const domain = control.entity.split(".")[0];
-  switch (control.type) {
+  switch (control.type || "button") {
     case "button":
       return [domain, pressServices[domain]];
     case "action":
@@ -268,6 +268,8 @@ function serviceFor(control, stateObj) {
 const rendererTag = `${tag}-renderer`;
 const featureTag = `${tag}-feature`;
 const visibilityTag = `${tag}-visibility`;
+// The saved control snapshot survives a visibility remount. Keep its current button's refresh callback.
+const pendingLegacyActions = new WeakMap();
 const inlineColumns = 3;
 const commonHassKeys = [
   "locale", "language", "localize", "entities", "devices", "areas", "floors", "services", "config", "user",
@@ -551,7 +553,7 @@ function createTileRenderer(Tile) {
         if (control.type === "native") {
           features.push(...control.features.map((feature) => entityFeature(control.entity, feature)));
         } else {
-          features.push(entityFeature(control.entity, undefined, { ...control, type: control.type || "button" }));
+          features.push(entityFeature(control.entity, undefined, control));
         }
       }
       const nativeConfig = { ...options, type: "tile", entity: iconEntity, features,
@@ -642,7 +644,6 @@ class MultiEntityFeature extends HTMLElement {
   #hass;
   #color;
   #position;
-  #pending = new WeakSet();
 
   constructor() {
     super();
@@ -661,7 +662,11 @@ class MultiEntityFeature extends HTMLElement {
       widget.color = this.#color;
       widget.position = this.#position;
     } else {
-      widget.addEventListener("click", () => this.#runLegacy(widget, config.control));
+      const { control } = config;
+      widget.addEventListener("click", () => this.#runLegacy(widget, control));
+      if (pendingLegacyActions.has(control)) {
+        pendingLegacyActions.set(control, () => this.#updateLegacy(widget, control));
+      }
     }
     this.#widget?.remove();
     this.#widget = widget;
@@ -692,7 +697,7 @@ class MultiEntityFeature extends HTMLElement {
     const name = state ? this.#hass.formatEntityName(state) : item.entity;
     const glyph = (item.type === "toggle" && (active ? item.on_icon : item.off_icon)) || item.icon;
     widget.label = item.accessible_label || item.label || name;
-    widget.disabled = this.#pending.has(widget) || !state || (item.type !== "more-info" &&
+    widget.disabled = pendingLegacyActions.has(item) || !state || (item.type !== "more-info" &&
       (state.state === "unavailable" || !serviceFor(item, state)));
     const label = String(glyph ? item.label ?? "" : item.label || name);
     if (glyph && (widget.firstElementChild?.icon !== glyph || widget.textContent !== label)) {
@@ -715,15 +720,16 @@ class MultiEntityFeature extends HTMLElement {
     const action = serviceFor(item, this.#hass?.states[item.entity]);
     if (!action) return;
     const [domain, service] = action;
-    this.#pending.add(widget);
+    pendingLegacyActions.set(item, () => this.#updateLegacy(widget, item));
     widget.disabled = true;
     try {
       await this.#hass.callService(domain, service, item.data ?? {}, { entity_id: item.entity });
     } catch {
       // The native service API reports the error.
     } finally {
-      this.#pending.delete(widget);
-      this.#updateLegacy(widget, item);
+      const refresh = pendingLegacyActions.get(item);
+      pendingLegacyActions.delete(item);
+      refresh();
     }
   }
 }
@@ -773,6 +779,8 @@ class MultiEntityTile extends HTMLElement {
     if (this.#config && sameConfig(config, this.#config)) return;
     validateConfig(config, resolveLanguage(this.#hass));
     const snapshot = structuredClone(config);
+    // YAML aliases can repeat a control object. Give each slot its own identity.
+    if (snapshot.controls) snapshot.controls = snapshot.controls.map((control) => ({ ...control }));
     this.#config = snapshot;
     this.#entityIds = [...new Set([
       snapshot.entity, snapshot.icon_entity, snapshot.title_entity, snapshot.more_info_entity,

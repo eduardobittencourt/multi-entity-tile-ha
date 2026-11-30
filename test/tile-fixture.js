@@ -87,6 +87,7 @@ customElements.define("hui-tile-card", class extends HTMLElement {
   set hass(value) {
     this._hass = value;
     this.hassWrites++;
+    for (const feature of this.renderRoot.querySelector("hui-card-features").children) feature.hass = value;
     this.willUpdate();
     this.updated();
   }

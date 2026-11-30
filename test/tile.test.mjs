@@ -506,6 +506,52 @@ test("visible controls retain their own feature type and entity when a middle co
   assert.deepEqual(result.restored, visible);
 });
 
+test("a pending legacy action keeps its button disabled across visibility changes", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile");
+    document.body.append(card);
+    const legacy = { entity: "button.start" };
+    card.setConfig({
+      entity: "switch.desk",
+      controls: [
+        legacy,
+        {
+          type: "native", entity: "light.desk", features: [{ type: "light-brightness" }],
+          visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }],
+        },
+        legacy,
+      ],
+    });
+    const hass = window.makeHass();
+    const calls = [];
+    let rejectCall;
+    hass.callService = (...args) => {
+      calls.push(args);
+      return new Promise((_, reject) => { rejectCall = reject; });
+    };
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const mountedButtons = () => Array.from(
+      card.shadowRoot.querySelector("multi-entity-tile-renderer").shadowRoot.querySelectorAll("multi-entity-tile-feature"),
+      (wrapper) => wrapper.shadowRoot.querySelector("ha-control-button"),
+    ).filter(Boolean);
+    const [originalButton] = mountedButtons();
+    originalButton.click();
+    const immediatelyDisabled = originalButton.disabled;
+    card.hass = { ...hass, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state: "on" } } };
+    const [replacement, otherButton] = mountedButtons();
+    const disabledDuringCall = [replacement.disabled, otherButton.disabled];
+    replacement.click();
+    rejectCall(new Error("Service failed"));
+    await Promise.resolve();
+    return { immediatelyDisabled, disabledDuringCall, reenabled: !replacement.disabled, calls };
+  });
+  assert.equal(result.immediatelyDisabled, true);
+  assert.deepEqual(result.disabledDuringCall, [true, false]);
+  assert.equal(result.reenabled, true);
+  assert.deepEqual(result.calls, [["button", "press", {}, { entity_id: "button.start" }]]);
+});
+
 test("visibility fallback evaluates numeric_state, user, logical groups and current entity", async () => {
   const result = await page.evaluate(async () => {
     const card = document.createElement("multi-entity-tile");
