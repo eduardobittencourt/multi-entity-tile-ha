@@ -3,7 +3,7 @@
 <p align="center">A Lovelace Tile card with independent entity sources for the icon, title, states, and native Tile features, including per-control visibility conditions.</p>
 
 [![Validate](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml/badge.svg)](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml)
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
+[![Marketplace custom repository](https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
 [![License MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 [Documentation](docs/README.md) · [Releases](https://github.com/eduardobittencourt/multi-entity-tile-ha/releases) · [Changelog](CHANGELOG.md)
@@ -35,15 +35,17 @@
 
 ## Installation
 
-Install through **HACS** as a custom repository (category: **Dashboard** /
-**Plugin**):
+Install through **Settings → Marketplace** as a custom repository in the
+**Dashboard** category.
 
-[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
+[![Open in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
 
-1. Open **HACS → ⋮ → Custom repositories**, add
-   `https://github.com/eduardobittencourt/multi-entity-tile-ha` with category
-   **Dashboard**, and download the latest release.
-2. Reload your browser when prompted by HACS.
+1. Open the link above or use **Add from link** in the Marketplace, then
+   install the latest release.
+2. If you manage dashboard resources in YAML, add the module URL shown in
+   the install dialog. If Home Assistant prompts you to restart, complete
+   that repair. Otherwise, after editing YAML resources, select **Reload
+   resources** from the dashboard menu. Then reload your browser.
 3. Add **Multi-Entity Tile** in the dashboard card picker or use
    `type: custom:multi-entity-tile` in YAML.
 

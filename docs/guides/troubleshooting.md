@@ -5,9 +5,12 @@
 ## Card does not appear or shows "Custom element doesn't exist"
 
 1. Confirm the resource is registered under **Settings → Dashboards → ⋮ →
-   Resources** as a **JavaScript Module** (not a stylesheet).
+   Resources** as a **JavaScript Module**, or in your YAML resources with
+   `type: module`.
 2. Confirm the path matches your installation method:
-   - HACS: `/hacsfiles/multi-entity-tile-ha/multi-entity-tile.js`
+   - Marketplace: `/local/community/multi-entity-tile-ha/multi-entity-tile.js`
+     with a version query parameter.
+   - Migrated HACS installation: `/hacsfiles/multi-entity-tile-ha/multi-entity-tile.js`
    - Manual: `/local/multi-entity-tile.js`
 3. Perform a hard reload in the browser or clear frontend cache in the Home
    Assistant Companion App.
