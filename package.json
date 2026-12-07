@@ -10,6 +10,6 @@
     "test:coverage": "COVERAGE_LCOV=coverage/lcov.info node --test test/tile.test.mjs"
   },
   "devDependencies": {
-    "playwright": "1.65.1"
+    "playwright": "1.65.2"
   }
 }
