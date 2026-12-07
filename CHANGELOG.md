@@ -1,9 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.2
 
 - Keep visible controls bound to their configured entities when a conditional
   control is hidden or shown.
+- Keep a legacy action button disabled across visibility changes while its
+  action is still running.
+- Add an annotated card screenshot and a gallery with six YAML examples.
 
 ## 0.1.1 — 2026-11-29
 

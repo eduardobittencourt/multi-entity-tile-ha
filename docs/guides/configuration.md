@@ -53,6 +53,9 @@ native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
 
 ## Examples
 
+See the [example gallery](examples.md) for screenshots and copyable YAML
+for six more cards.
+
 ### Standing desk with lock-gated memory presets
 
 ```yaml

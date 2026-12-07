@@ -7,6 +7,7 @@ These guides describe the supported implementation in this checkout.
 
 - [Installation](guides/installation.md): requirements, HACS, manual setup, and updates.
 - [Configuration](guides/configuration.md): card options, visual editor, visibility conditions, and YAML examples.
+- [Example gallery](guides/examples.md): screenshots and YAML for six dashboard cards.
 - [Compatibility](guides/compatibility.md): tested Home Assistant versions and known limits.
 - [Troubleshooting](guides/troubleshooting.md): common failures and safe bug reports.
 - [Migration notes](guides/migrations.md): legacy control types and layout option upgrades.

@@ -35,12 +35,16 @@ Use prerelease tags (`vX.Y.ZbN` with `package.json` `X.Y.ZbN` and
 
 ## Submitting to the HACS default catalog
 
-Once the first stable release is published and tested through HACS custom
-repositories:
-
-1. Verify `HACS` validation passes on `main` with zero warnings or ignored
-   checks.
-2. Open a pull request against `hacs/default` adding
-   `eduardobittencourt/multi-entity-tile-ha` to the `plugin` list.
-3. After acceptance, update the HACS badge and installation section in
+1. Check that the README shows the card and that `HACS` validation passes on
+   `main` without ignored checks.
+2. Publish a full GitHub release after validation passes. Verify the release
+   through the Marketplace as a custom Dashboard repository.
+3. From a personal fork of [`hacs/default`](https://github.com/hacs/default),
+   create a branch from `master` and add
+   `eduardobittencourt/multi-entity-tile-ha` in alphabetical order to the
+   `plugin` list.
+4. Open an editable pull request and fill in the catalog's template with links
+   to the release and the successful HACS run. Follow the
+   [catalog submission guide](https://contributors.home-assistant.io/marketplace/guides/catalog/).
+5. After acceptance, update the Marketplace badge and installation section in
    `README.md` from custom repository to default catalog.
