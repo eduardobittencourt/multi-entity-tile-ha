@@ -27,6 +27,8 @@
 - Zero runtime dependencies and no build step: a single JavaScript module with
   selective `hass` update filtering.
 
+![Anatomy of a Multi-Entity Tile in Home Assistant, showing the separate sources for the icon, title, state line, and controls](docs/assets/multi-entity-tile-anatomy.png)
+
 ## Requirements
 
 - **Home Assistant 2026.11.3 or newer.**
@@ -81,7 +83,9 @@ controls:
 ```
 
 See the [configuration guide](docs/guides/configuration.md) for all fields,
-layout rules, visibility conditions, and additional YAML examples.
+layout rules and visibility conditions. The [example gallery](docs/guides/examples.md)
+includes screenshots and YAML for a robot vacuum, washer-dryer, 3D printer,
+electric car, solar and battery setup, and air purifier.
 
 ## Compatibility and limitations
 

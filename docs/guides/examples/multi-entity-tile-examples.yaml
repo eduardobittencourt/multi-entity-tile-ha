@@ -1,0 +1,203 @@
+# Add this grid as a manual card, or copy any child card on its own.
+# Replace the example entity IDs with entities from your own integrations.
+# Adapt visibility conditions to the raw states shown in Developer tools > States.
+# Each entity must support the Tile feature selected for it.
+type: grid
+columns: 2
+square: false
+cards:
+  - type: custom:multi-entity-tile
+    entity: vacuum.downstairs
+    name: Robot vacuum
+    icon: mdi:robot-vacuum
+    color: teal
+    icon_tap_action: { action: none }
+    features_position: inline
+    states:
+      - entity: vacuum.downstairs
+      - entity: sensor.vacuum_battery
+      - entity: sensor.vacuum_cleaned_area
+    controls:
+      - type: native
+        entity: vacuum.downstairs
+        features:
+          - type: vacuum-fan-speed
+      - type: native
+        entity: vacuum.downstairs
+        features:
+          - type: vacuum-commands
+            commands: [start_pause, return_home]
+
+  - type: custom:multi-entity-tile
+    entity: sensor.laundry_phase
+    name: Washer-dryer
+    icon_entity: binary_sensor.laundry_running
+    icon: mdi:washing-machine
+    color: blue
+    icon_tap_action: { action: none }
+    features_position: inline
+    states:
+      - entity: sensor.laundry_phase
+      - entity: sensor.laundry_progress
+      - entity: sensor.laundry_time_remaining
+    controls:
+      - type: native
+        entity: button.laundry_pause
+        features:
+          - type: button
+            action_name: Pause
+        visibility:
+          - condition: state
+            entity_id: binary_sensor.laundry_running
+            state: "on"
+      - type: native
+        entity: select.laundry_program
+        features:
+          - type: select-options
+            style: dropdown
+        visibility:
+          - condition: state
+            entity_id: binary_sensor.laundry_running
+            state: "off"
+      - type: native
+        entity: button.laundry_start
+        features:
+          - type: button
+            action_name: Start
+        visibility:
+          - condition: state
+            entity_id: binary_sensor.laundry_running
+            state: "off"
+      - type: native
+        entity: switch.laundry_extra_rinse
+        features:
+          - type: toggle
+        visibility:
+          - condition: state
+            entity_id: binary_sensor.laundry_running
+            state: "off"
+      - type: native
+        entity: switch.laundry_wrinkle_care
+        features:
+          - type: toggle
+
+  - type: custom:multi-entity-tile
+    entity: sensor.printer_job_status
+    name: 3D printer
+    icon_entity: binary_sensor.printer_printing
+    icon: mdi:printer-3d
+    color: deep-purple
+    icon_tap_action: { action: none }
+    features_position: inline
+    states:
+      - entity: sensor.printer_job_status
+      - entity: sensor.printer_progress
+      - entity: sensor.printer_time_remaining
+    controls:
+      - type: native
+        entity: button.printer_pause
+        features:
+          - type: button
+            action_name: Pause
+        visibility:
+          - condition: state
+            entity_id: sensor.printer_job_status
+            state: Printing
+      - type: native
+        entity: button.printer_resume
+        features:
+          - type: button
+            action_name: Resume
+        visibility:
+          - condition: state
+            entity_id: sensor.printer_job_status
+            state: Paused
+      - type: native
+        entity: light.printer_chamber
+        features:
+          - type: toggle
+
+  - type: custom:multi-entity-tile
+    entity: sensor.ev_battery
+    name: Electric car
+    icon_entity: binary_sensor.ev_plugged_in
+    icon: mdi:car-electric
+    color: indigo
+    icon_tap_action: { action: none }
+    features_position: inline
+    states:
+      - entity: sensor.ev_battery
+      - entity: sensor.ev_range
+      - entity: sensor.ev_charging_status
+    controls:
+      - type: native
+        entity: switch.ev_charging
+        features:
+          - type: toggle
+        visibility:
+          - condition: state
+            entity_id: binary_sensor.ev_plugged_in
+            state: "on"
+      - type: native
+        entity: number.ev_charge_limit
+        features:
+          - type: numeric-input
+            style: buttons
+        visibility:
+          - condition: state
+            entity_id: binary_sensor.ev_plugged_in
+            state: "on"
+
+  - type: custom:multi-entity-tile
+    entity: sensor.solar_production
+    name: Solar and battery
+    icon_entity: binary_sensor.solar_producing
+    icon: mdi:solar-power-variant
+    color: orange
+    icon_tap_action: { action: none }
+    features_position: bottom
+    states:
+      - entity: sensor.solar_production
+        label: Solar
+      - entity: sensor.house_consumption
+        label: Home
+      - entity: sensor.home_battery_charge
+        label: Battery
+    controls:
+      - type: native
+        entity: select.inverter_mode
+        features:
+          - type: select-options
+            style: dropdown
+      - type: native
+        entity: switch.surplus_ev_charging
+        features:
+          - type: toggle
+
+  - type: custom:multi-entity-tile
+    entity: sensor.office_pm25
+    name: Indoor air
+    icon_entity: fan.office_purifier
+    icon: mdi:air-purifier
+    color: cyan
+    icon_tap_action: { action: none }
+    features_position: bottom
+    states:
+      - entity: sensor.office_pm25
+        label: PM2.5
+      - entity: sensor.office_co2
+        label: CO₂
+      - entity: sensor.office_humidity
+    controls:
+      - type: native
+        entity: fan.office_purifier
+        features:
+          - type: toggle
+      - type: native
+        entity: fan.office_purifier
+        features:
+          - type: fan-speed
+        visibility:
+          - condition: state
+            entity_id: fan.office_purifier
+            state: "on"
