@@ -777,18 +777,21 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
       icon_entity: "light.desk",
       more_info_entity: "lock.desk",
     });
-    const form = editor.shadowRoot.querySelector(".content");
-    const interactions = form.schema.find(({ name }) => name === "interactions");
+    const root = editor.shadowRoot;
+    const sectionOrder = [...root.querySelectorAll(".main-view > .content, .main-view > .states-panel, .main-view > .interactions, .main-view > .controls-panel")]
+      .map((node) => node.className);
+    const interactionsForm = root.querySelector(".interactions");
+    const interactions = interactionsForm.schema[0];
     const tapField = interactions.schema.find(({ name }) => name === "tap_action");
     const iconTapField = interactions.schema.find(({ name }) => name === "icon_tap_action");
     const optionalActions = interactions.schema.find(({ type }) => type === "optional_actions");
 
     const published = [];
     editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
-    form.dispatchEvent(new CustomEvent("value-changed", {
+    interactionsForm.dispatchEvent(new CustomEvent("value-changed", {
       detail: {
         value: {
-          ...form.data,
+          ...interactionsForm.data,
           tap_action: { action: "more-info" },
           hold_action: { action: "more-info" },
           icon_tap_action: { action: "none" },
@@ -803,10 +806,11 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
     const nativeConfig = card.shadowRoot.querySelector("multi-entity-tile-renderer")._config;
 
     editor.setConfig({ entity: "sensor.progress", icon_entity: "sensor.progress" });
-    const sensorIconTap = form.schema.find(({ name }) => name === "interactions")
+    const sensorIconTap = interactionsForm.schema[0]
       .schema.find(({ name }) => name === "icon_tap_action").selector.ui_action.default_action;
 
     return {
+      sectionOrder,
       interactionsIcon: interactions.icon,
       tapDefault: tapField.selector.ui_action.default_action,
       tapContext: tapField.context,
@@ -818,6 +822,7 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
       nativeIconTap: nativeConfig.icon_tap_action,
     };
   });
+  assert.deepEqual(result.sectionOrder, ["content", "states-panel", "interactions", "controls-panel"]);
   assert.equal(result.interactionsIcon, "mdi:gesture-tap");
   assert.equal(result.tapDefault, "more-info");
   assert.deepEqual(result.tapContext, { entity: "more_info_entity" });
@@ -959,16 +964,17 @@ test("editor delegates standard labels and helpers to hass.localize with fallbac
     });
     const root = editor.shadowRoot;
     const form = root.querySelector(".content");
+    const interactionsForm = root.querySelector(".interactions");
     root.querySelector('.entries [data-action="edit"]').click();
     return {
       contentTitle: form.schema[1].title,
-      interactionsTitle: form.schema[2].title,
+      interactionsTitle: interactionsForm.schema[0].title,
       horizontalLabel: form.schema[1].schema.find(({ name }) => name === "content_layout")
         .selector.select.options[0].label,
       iconLabel: form.computeLabel({ name: "icon" }),
       colorLabel: form.computeLabel({ name: "color" }),
-      tapLabel: form.computeLabel({ name: "tap_action" }),
-      tapHelper: form.computeHelper({ name: "tap_action" }),
+      tapLabel: interactionsForm.computeLabel({ name: "tap_action" }),
+      tapHelper: interactionsForm.computeHelper({ name: "tap_action" }),
       primaryEntityFallback: form.computeLabel({ name: "entity" }),
       backLabel: root.querySelector(".back-button").label,
       removeLabel: root.querySelector('.entries [data-action="remove"]').label,

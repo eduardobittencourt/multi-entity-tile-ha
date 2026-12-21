@@ -1134,10 +1134,21 @@ function contentFormData(config) {
   return data;
 }
 
+const interactionKeys = [
+  "more_info_entity", "tap_action", "hold_action", "double_tap_action",
+  "icon_tap_action", "icon_hold_action", "icon_double_tap_action",
+];
+
+function interactionsFormData(config) {
+  const data = { entity: config.entity };
+  if (config.icon_entity) data.icon_entity = config.icon_entity;
+  for (const key of interactionKeys) {
+    if (config[key] !== undefined) data[key] = config[key];
+  }
+  return data;
+}
+
 function contentSchema(config, hass, lang = resolveLanguage(hass)) {
-  const iconEntity = config.icon_entity || config.entity;
-  const cardContext = { entity: config.more_info_entity ? "more_info_entity" : "entity" };
-  const iconContext = { entity: config.icon_entity ? "icon_entity" : "entity" };
   return [
     { name: "entity", selector: entitySelector, required: true },
     {
@@ -1168,6 +1179,14 @@ function contentSchema(config, hass, lang = resolveLanguage(hass)) {
         layoutSelector("content_layout", lang, undefined, hass),
       ],
     },
+  ];
+}
+
+function interactionsSchema(config, hass, lang = resolveLanguage(hass)) {
+  const iconEntity = config.icon_entity || config.entity;
+  const cardContext = { entity: config.more_info_entity ? "more_info_entity" : "entity" };
+  const iconContext = { entity: config.icon_entity ? "icon_entity" : "entity" };
+  return [
     {
       name: "interactions",
       flatten: true,
@@ -1357,6 +1376,7 @@ editorTemplate.innerHTML = `
         </ha-button>
       </div>
     </ha-expansion-panel>
+    <ha-form class="interactions"></ha-form>
     <ha-expansion-panel class="controls-panel" outlined>
       <ha-icon slot="leading-icon" icon="mdi:list-box"></ha-icon>
       <h3 slot="header" class="controls-heading"></h3>
@@ -1437,6 +1457,7 @@ class MultiEntityTileEditor extends HTMLElement {
   #statesPanel;
   #controlsPanel;
   #form;
+  #interactionsForm;
   #featuresForm;
   #hint;
   #stateList;
@@ -1457,9 +1478,11 @@ class MultiEntityTileEditor extends HTMLElement {
     this.#statesPanel = root.querySelector(".states-panel");
     this.#controlsPanel = root.querySelector(".controls-panel");
     this.#form = root.querySelector(".content");
+    this.#interactionsForm = root.querySelector(".interactions");
     this.#featuresForm = root.querySelector(".features-form");
     this.#hint = root.querySelector(".config-hint");
     this.#form.schema = [];
+    this.#interactionsForm.schema = [];
     this.#featuresForm.schema = [];
     this.#stateList = root.querySelector(".state-entries");
     this.#list = root.querySelector(".entries");
@@ -1474,9 +1497,11 @@ class MultiEntityTileEditor extends HTMLElement {
       const { oldIndex, newIndex } = event.detail;
       queueMicrotask(() => this.#moveControl(oldIndex, newIndex));
     });
-    this.#form.computeLabel = ({ name }) => localizedFieldLabel(name, this.#hass, this.#lang);
-    this.#form.computeHelper = ({ name }) =>
+    const computeLabel = ({ name }) => localizedFieldLabel(name, this.#hass, this.#lang);
+    const computeHelper = ({ name }) =>
       Object.hasOwn(haHelperKeys, name) ? localizeHa(this.#hass, haHelperKeys[name], undefined) : undefined;
+    this.#form.computeLabel = computeLabel;
+    this.#form.computeHelper = computeHelper;
     this.#form.addEventListener("value-changed", (event) => {
       event.stopPropagation();
       if (!this.#config) return;
@@ -1485,9 +1510,25 @@ class MultiEntityTileEditor extends HTMLElement {
         config.vertical = layout === "vertical";
       }
       if (!Object.hasOwn(config, "states")) config.states = this.#config.states;
+      for (const key of interactionKeys) {
+        if (!Object.hasOwn(config, key)) config[key] = this.#config[key];
+      }
       config.controls = this.#config.controls;
       config.features_position = this.#config.features_position;
       this.#publish(config);
+    });
+    this.#interactionsForm.computeLabel = computeLabel;
+    this.#interactionsForm.computeHelper = computeHelper;
+    this.#interactionsForm.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      if (!this.#config) return;
+      const next = { ...this.#config };
+      for (const key of interactionKeys) {
+        const value = event.detail.value?.[key];
+        if (value === undefined || value === "") delete next[key];
+        else next[key] = value;
+      }
+      this.#publish(next, { preserveFormDraft: !this.#hint.hidden });
     });
     this.#featuresForm.computeLabel = ({ name }) =>
       name === "features_position" ? localizedFieldLabel(name, this.#hass, this.#lang) : undefined;
@@ -1530,7 +1571,10 @@ class MultiEntityTileEditor extends HTMLElement {
     root.querySelector(".controls-heading").textContent = ui.controls_heading;
     root.querySelector(".add-control-label").textContent = ui.add_control;
     this.#backButton.label = localizeHa(this.#hass, "ui.common.back", ui.back);
-    if (this.#config) this.#form.schema = contentSchema(this.#config, this.#hass, this.#lang);
+    if (this.#config) {
+      this.#form.schema = contentSchema(this.#config, this.#hass, this.#lang);
+      this.#interactionsForm.schema = interactionsSchema(this.#config, this.#hass, this.#lang);
+    }
     this.#syncStatesPanel();
     this.#syncFeaturesForm();
     for (const entry of this.#stateEntries) {
@@ -1604,6 +1648,8 @@ class MultiEntityTileEditor extends HTMLElement {
     this.#config = structuredClone(config);
     this.#form.schema = contentSchema(config, this.#hass, this.#lang);
     this.#form.data = contentFormData(config);
+    this.#interactionsForm.schema = interactionsSchema(config, this.#hass, this.#lang);
+    this.#interactionsForm.data = interactionsFormData(config);
     this.#hint.hidden = true;
     if (!keepStates) {
       if (this.#editing?.scope === "state") this.#closeEntry();
@@ -1630,11 +1676,12 @@ class MultiEntityTileEditor extends HTMLElement {
     const servicesChanged = previous?.services !== hass?.services;
     this.#lang = nextLang;
     this.#form.hass = hass;
+    this.#interactionsForm.hass = hass;
     this.#featuresForm.hass = hass;
     const refreshed = langChanged || localizeChanged;
     if (refreshed) this.#applyLanguage();
     else if (servicesChanged && this.#config) {
-      this.#form.schema = contentSchema(this.#config, this.#hass, this.#lang);
+      this.#interactionsForm.schema = interactionsSchema(this.#config, this.#hass, this.#lang);
     }
     for (const entry of this.#stateEntries) {
       entry.form.hass = hass;
@@ -1965,12 +2012,17 @@ class MultiEntityTileEditor extends HTMLElement {
       this.#hint.hidden = false;
       return;
     }
+    if (config.entity !== this.#config.entity ||
+        config.icon_entity !== this.#config.icon_entity ||
+        config.more_info_entity !== this.#config.more_info_entity) {
+      this.#interactionsForm.schema = interactionsSchema(config, this.#hass, this.#lang);
+    }
+    this.#interactionsForm.data = interactionsFormData(config);
     if (!preserveFormDraft) {
       this.#hint.hidden = true;
       if (config.entity !== this.#config.entity ||
           config.title_entity !== this.#config.title_entity ||
-          config.icon_entity !== this.#config.icon_entity ||
-          config.more_info_entity !== this.#config.more_info_entity) {
+          config.icon_entity !== this.#config.icon_entity) {
         this.#form.schema = contentSchema(config, this.#hass, this.#lang);
       }
       this.#form.data = contentFormData(config);
