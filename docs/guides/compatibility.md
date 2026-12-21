@@ -15,6 +15,11 @@
   metadata, visual editor labels, and validation errors.
 - **Localized:** Brazilian Portuguese (`pt-BR` / `pt`), selected automatically
   from `hass.locale.language` or `hass.language`.
+- Standard Tile editor labels and helper descriptions (such as Content,
+  Interactions, Icon, Color, layout options, and actions) delegate to
+  Home Assistant's `hass.localize`, automatically following the user's
+  Home Assistant language across all supported locales, with `en` / `pt-BR`
+  fallbacks for card-specific strings.
 - Native Tile feature names and condition editor strings follow Home Assistant's
   own frontend translations.
 
