@@ -177,7 +177,7 @@ test("the controls panel opens one detail view and returns to the reorderable li
       root.querySelector(".sub-view").hidden && !root.querySelector(".control-detail");
     root.querySelector(".handle").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
     const keyboardOrder = configs.at(-1).controls.map(({ entity }) => entity);
-    root.querySelector("ha-sortable").dispatchEvent(new CustomEvent("item-moved", {
+    root.querySelector(".controls-sortable").dispatchEvent(new CustomEvent("item-moved", {
       detail: { oldIndex: 1, newIndex: 0 },
     }));
     await Promise.resolve();
@@ -711,4 +711,378 @@ test("editor and validation default to English and localize dynamically for pt-B
   assert.deepEqual(result.ptPositions, ["Inferior", "Em linha"]);
   assert.match(result.ptError, /entidade válida/);
   assert.equal(result.cardMeta?.name, "Multi-Entity Tile");
+});
+
+test("sun and zone visibility conditions forward relevant hass updates while ignoring unrelated entities", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile");
+    document.body.append(card);
+    card.setConfig({
+      entity: "sensor.progress",
+      controls: [
+        {
+          type: "native", entity: "button.start", features: [{ type: "button" }],
+          visibility: [{ condition: "sun", after: "sunset" }],
+        },
+        {
+          type: "native", entity: "switch.desk", features: [{ type: "toggle" }],
+          visibility: [{ condition: "zone", entity_id: "person.alex", zone: "zone.home" }],
+        },
+      ],
+    });
+    const hass = window.makeHass();
+    hass.states["sun.sun"] = { entity_id: "sun.sun", state: "above_horizon" };
+    hass.states["person.alex"] = { entity_id: "person.alex", state: "home" };
+    hass.states["zone.home"] = { entity_id: "zone.home", state: "1" };
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+
+    const observers = [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")];
+    const counts = [0, 0];
+    observers.forEach((observer, index) => {
+      const proto = Object.getPrototypeOf(observer);
+      const desc = Object.getOwnPropertyDescriptor(proto, "hass");
+      Object.defineProperty(observer, "hass", {
+        get() { return desc.get.call(this); },
+        set(value) { counts[index]++; desc.set.call(this, value); },
+      });
+    });
+
+    card.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { entity_id: "sensor.unrelated", state: "1" } } };
+    const afterUnrelated = [...counts];
+
+    const hassAfterSun = {
+      ...hass,
+      states: { ...hass.states, "sun.sun": { entity_id: "sun.sun", state: "below_horizon" } },
+    };
+    card.hass = hassAfterSun;
+    const afterSun = [...counts];
+
+    card.hass = {
+      ...hassAfterSun,
+      states: { ...hassAfterSun.states, "zone.home": { entity_id: "zone.home", state: "2" } },
+    };
+    const afterZone = [...counts];
+
+    card.remove();
+    return { observerCount: observers.length, afterUnrelated, afterSun, afterZone };
+  });
+  assert.equal(result.observerCount, 2);
+  assert.deepEqual(result.afterUnrelated, [0, 0]);
+  assert.deepEqual(result.afterSun, [1, 1]);
+  assert.deepEqual(result.afterZone, [2, 2]);
+});
+
+test("editor exposes Interactions panel and card preserves more_info_entity on explicit more-info actions", async () => {
+  const result = await page.evaluate(async () => {
+    const Card = customElements.get("multi-entity-tile");
+    const editor = await Card.getConfigElement();
+    const hass = window.makeHass();
+    editor.hass = hass;
+    editor.setConfig({
+      entity: "sensor.progress",
+      icon_entity: "light.desk",
+      more_info_entity: "lock.desk",
+    });
+    const root = editor.shadowRoot;
+    const sectionOrder = [...root.querySelectorAll(".main-view > .content, .main-view > .states-panel, .main-view > .interactions, .main-view > .controls-panel")]
+      .map((node) => node.className);
+    const interactionsForm = root.querySelector(".interactions");
+    const interactions = interactionsForm.schema[0];
+    const tapField = interactions.schema.find(({ name }) => name === "tap_action");
+    const iconTapField = interactions.schema.find(({ name }) => name === "icon_tap_action");
+    const optionalActions = interactions.schema.find(({ type }) => type === "optional_actions");
+
+    const published = [];
+    editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
+    interactionsForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: {
+        value: {
+          ...interactionsForm.data,
+          tap_action: { action: "more-info" },
+          hold_action: { action: "more-info" },
+          icon_tap_action: { action: "none" },
+        },
+      },
+    }));
+
+    const card = document.createElement("multi-entity-tile");
+    card.setConfig(published.at(-1));
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const nativeConfig = card.shadowRoot.querySelector("multi-entity-tile-renderer")._config;
+
+    editor.setConfig({ entity: "sensor.progress", icon_entity: "sensor.progress" });
+    const sensorIconTap = interactionsForm.schema[0]
+      .schema.find(({ name }) => name === "icon_tap_action").selector.ui_action.default_action;
+
+    return {
+      sectionOrder,
+      interactionsIcon: interactions.icon,
+      tapDefault: tapField.selector.ui_action.default_action,
+      tapContext: tapField.context,
+      lightIconDefault: iconTapField.selector.ui_action.default_action,
+      sensorIconDefault: sensorIconTap,
+      optionalActionNames: optionalActions.schema.map(({ name }) => name),
+      nativeTap: nativeConfig.tap_action,
+      nativeHold: nativeConfig.hold_action,
+      nativeIconTap: nativeConfig.icon_tap_action,
+    };
+  });
+  assert.deepEqual(result.sectionOrder, ["content", "states-panel", "interactions", "controls-panel"]);
+  assert.equal(result.interactionsIcon, "mdi:gesture-tap");
+  assert.equal(result.tapDefault, "more-info");
+  assert.deepEqual(result.tapContext, { entity: "more_info_entity" });
+  assert.equal(result.lightIconDefault, "toggle");
+  assert.equal(result.sensorIconDefault, "none");
+  assert.deepEqual(result.optionalActionNames, [
+    "hold_action", "icon_hold_action", "double_tap_action", "icon_double_tap_action",
+  ]);
+  assert.deepEqual(result.nativeTap, { action: "more-info", entity: "lock.desk" });
+  assert.deepEqual(result.nativeHold, { action: "more-info", entity: "lock.desk" });
+  assert.deepEqual(result.nativeIconTap, { action: "none" });
+});
+
+test("editor isolates interaction changes from an invalid Content draft and recovery", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    editor.hass = window.makeHass();
+    editor.setConfig({
+      entity: "sensor.progress",
+      more_info_entity: "lock.desk",
+      tap_action: { action: "more-info" },
+      hold_action: { action: "toggle" },
+    });
+    const interactionKeys = [
+      "more_info_entity", "tap_action", "hold_action", "double_tap_action",
+      "icon_tap_action", "icon_hold_action", "icon_double_tap_action",
+    ];
+    const root = editor.shadowRoot;
+    const contentForm = root.querySelector(".content");
+    const interactionsForm = root.querySelector(".interactions");
+    const hint = root.querySelector(".config-hint");
+    const initialExcludesInteractions = interactionKeys.every((key) => !Object.hasOwn(contentForm.data, key));
+
+    const published = [];
+    editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
+
+    const invalidDraft = { ...contentForm.data, entity: "invalid" };
+    contentForm.data = invalidDraft;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: invalidDraft } }));
+    const publishedOnInvalid = published.length;
+
+    interactionsForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: {
+        value: {
+          ...interactionsForm.data,
+          more_info_entity: "",
+          tap_action: { action: "none" },
+          icon_tap_action: { action: "none" },
+          hold_action: undefined,
+        },
+      },
+    }));
+    const draftSurvived = contentForm.data === invalidDraft && !hint.hidden;
+    const afterInteractionEdit = published.at(-1);
+
+    contentForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: {
+        value: {
+          ...invalidDraft,
+          entity: "sensor.progress",
+          name: "Recovered",
+          hold_action: { action: "toggle" },
+          more_info_entity: "lock.desk",
+        },
+      },
+    }));
+    const afterRecovery = published.at(-1);
+    const recoveredExcludesInteractions = interactionKeys.every((key) => !Object.hasOwn(contentForm.data, key));
+
+    return {
+      initialExcludesInteractions,
+      publishedOnInvalid,
+      draftSurvived,
+      afterInteractionEdit,
+      hintHiddenAfterRecovery: hint.hidden,
+      afterRecovery,
+      recoveredExcludesInteractions,
+    };
+  });
+  assert.equal(result.initialExcludesInteractions, true);
+  assert.equal(result.publishedOnInvalid, 0);
+  assert.equal(result.draftSurvived, true);
+  assert.deepEqual(result.afterInteractionEdit, {
+    entity: "sensor.progress",
+    tap_action: { action: "none" },
+    icon_tap_action: { action: "none" },
+  });
+  assert.equal(result.hintHiddenAfterRecovery, true);
+  assert.deepEqual(result.afterRecovery, {
+    entity: "sensor.progress",
+    name: "Recovered",
+    tap_action: { action: "none" },
+    icon_tap_action: { action: "none" },
+  });
+  assert.equal(result.recoveredExcludesInteractions, true);
+});
+
+test("editor manages Displayed states with entity-scoped attributes, reordering and time_format", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass();
+    editor.setConfig({
+      entity: "sensor.progress",
+      states: [
+        { entity: "sensor.progress", label: "Job" },
+        { entity: "light.desk", attribute: "brightness" },
+      ],
+    });
+    const published = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    const statesPanel = root.querySelector(".states-panel");
+    const contentForm = root.querySelector(".content");
+    const timeFormatField = contentForm.schema.find(({ name }) => name === "content")
+      .schema.find(({ name }) => name === "time_format");
+
+    const initialTitles = [...root.querySelectorAll(".state-entries .feature-title")].map(({ textContent }) => textContent);
+    const initialSubtitles = [...root.querySelectorAll(".state-entries .secondary")].map(({ textContent }) => textContent);
+
+    root.querySelector('.state-entries [data-action="edit"]').click();
+    const detailForm = root.querySelector(".state-detail ha-form");
+    const attrSchema = detailForm.schema.find(({ name }) => name === "attribute");
+    const attrHelper = detailForm.computeHelper({ name: "attribute" });
+
+    detailForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { entity: "", label: "Job" } },
+    }));
+    const invalidHint = root.querySelector(".state-detail .hint").textContent;
+    const publishesAfterInvalid = published.length;
+
+    detailForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { entity: "sensor.progress", attribute: "last_changed", label: "Updated" } },
+    }));
+    root.querySelector(".back-button").click();
+    const returnedToStates = statesPanel.expanded && !root.querySelector(".main-view").hidden;
+
+    root.querySelector(".state-entries .handle").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    const keyboardOrder = published.at(-1).states.map(({ entity }) => entity);
+
+    root.querySelector(".states-sortable").dispatchEvent(new CustomEvent("item-moved", {
+      detail: { oldIndex: 1, newIndex: 0 },
+    }));
+    await Promise.resolve();
+    const dragOrder = published.at(-1).states.map(({ entity }) => entity);
+
+    root.querySelector(".add-state").click();
+    const addedStates = published.at(-1).states.length;
+    root.querySelector(".back-button").click();
+
+    contentForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...contentForm.data, hide_state: true, time_format: "24" } },
+    }));
+    const hiddenWhenHideState = statesPanel.hidden;
+    const statesPreserved = published.at(-1).states.length;
+    const savedTimeFormat = published.at(-1).time_format;
+
+    contentForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...contentForm.data, hide_state: false } },
+    }));
+    while (root.querySelector('.state-entries [data-action="remove"]')) {
+      root.querySelector('.state-entries [data-action="remove"]').click();
+    }
+    const afterRemoveAll = published.at(-1).states;
+    editor.remove();
+
+    return {
+      timeFormatSelector: timeFormatField.selector,
+      initialTitles, initialSubtitles,
+      attrSelector: attrSchema.selector,
+      attrContext: attrSchema.context,
+      attrHelper,
+      invalidHint, publishesAfterInvalid,
+      returnedToStates, keyboardOrder, dragOrder,
+      addedStates, hiddenWhenHideState, statesPreserved, savedTimeFormat, afterRemoveAll,
+    };
+  });
+  assert.deepEqual(result.timeFormatSelector, { ui_time_format: {} });
+  assert.deepEqual(result.initialTitles, ["sensor.progress", "light.desk"]);
+  assert.deepEqual(result.initialSubtitles, ["Job", "brightness"]);
+  assert.deepEqual(result.attrSelector, { attribute: {} });
+  assert.deepEqual(result.attrContext, { filter_entity: "entity" });
+  assert.match(result.attrHelper, /last_changed/);
+  assert.match(result.invalidHint, /entity/);
+  assert.equal(result.publishesAfterInvalid, 0);
+  assert.equal(result.returnedToStates, true);
+  assert.deepEqual(result.keyboardOrder, ["light.desk", "sensor.progress"]);
+  assert.deepEqual(result.dragOrder, ["sensor.progress", "light.desk"]);
+  assert.equal(result.addedStates, 3);
+  assert.equal(result.hiddenWhenHideState, true);
+  assert.equal(result.statesPreserved, 3);
+  assert.equal(result.savedTimeFormat, "24");
+  assert.deepEqual(result.afterRemoveAll, []);
+});
+
+test("editor delegates standard labels and helpers to hass.localize with fallback", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const deStrings = {
+      "ui.panel.lovelace.editor.card.generic.content": "Inhalt",
+      "ui.panel.lovelace.editor.card.generic.interactions": "Interaktionen",
+      "ui.panel.lovelace.editor.card.generic.icon": "Symbol",
+      "ui.panel.lovelace.editor.card.tile.color": "Farbe",
+      "ui.panel.lovelace.editor.card.tile.tap_action": "Beim Antippen der Karte",
+      "ui.panel.lovelace.editor.card.tile.tap_action_description": "Aktion beim Antippen.",
+      "ui.panel.lovelace.editor.card.tile.content_layout_options.horizontal": "Waagerecht",
+      "ui.panel.lovelace.editor.edit_card.tab_visibility": "Sichtbarkeit",
+      "ui.common.back": "Zurück",
+      "ui.common.remove": "Entfernen",
+    };
+    const hass = window.makeHass({ language: "de" });
+    hass.localize = (key) => deStrings[key] ?? "";
+    editor.hass = hass;
+    editor.setConfig({
+      entity: "lock.desk",
+      controls: [{
+        type: "native", entity: "button.start", features: [{ type: "button" }],
+        visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+      }],
+    });
+    const root = editor.shadowRoot;
+    const form = root.querySelector(".content");
+    const interactionsForm = root.querySelector(".interactions");
+    root.querySelector('.entries [data-action="edit"]').click();
+    return {
+      contentTitle: form.schema[1].title,
+      interactionsTitle: interactionsForm.schema[0].title,
+      horizontalLabel: form.schema[1].schema.find(({ name }) => name === "content_layout")
+        .selector.select.options[0].label,
+      iconLabel: form.computeLabel({ name: "icon" }),
+      colorLabel: form.computeLabel({ name: "color" }),
+      tapLabel: interactionsForm.computeLabel({ name: "tap_action" }),
+      tapHelper: interactionsForm.computeHelper({ name: "tap_action" }),
+      primaryEntityFallback: form.computeLabel({ name: "entity" }),
+      backLabel: root.querySelector(".back-button").label,
+      removeLabel: root.querySelector('.entries [data-action="remove"]').label,
+      visibilitySummary: root.querySelector(".visibility-summary").textContent,
+    };
+  });
+  assert.deepEqual(result, {
+    contentTitle: "Inhalt",
+    interactionsTitle: "Interaktionen",
+    horizontalLabel: "Waagerecht",
+    iconLabel: "Symbol",
+    colorLabel: "Farbe",
+    tapLabel: "Beim Antippen der Karte",
+    tapHelper: "Aktion beim Antippen.",
+    primaryEntityFallback: "Primary entity",
+    backLabel: "Zurück",
+    removeLabel: "Entfernen",
+    visibilitySummary: "Sichtbarkeit (1)",
+  });
 });

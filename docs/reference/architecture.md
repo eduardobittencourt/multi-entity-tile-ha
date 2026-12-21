@@ -31,8 +31,9 @@ entire instance. `MultiEntityTile`:
 
 1. Tracks only the declared entity IDs (`entity`, `icon_entity`,
    `title_entity`, `more_info_entity`, `states`, and `controls`) plus entities
-   referenced by `visibility` conditions (and `person.*` only when a `location`
-   condition is present).
+   referenced by `visibility` conditions (`entity_id`, `entity`, `zone`,
+   `above`, `below`, `sun.sun` when a `sun` condition is present, and
+   `person.*` only when a `location` condition is present).
 2. Compares shared formatting/context keys (`locale`, `language`, `localize`,
    `entities`, `devices`, `areas`, `floors`, `services`, `config`, `user`,
    `connected`, `themes`, `connection`) and tracked entity references.

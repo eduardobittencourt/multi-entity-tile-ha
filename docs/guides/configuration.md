@@ -9,17 +9,18 @@
 | `entity` | **Required.** Primary entity. Used as fallback whenever an optional source is omitted. |
 | `icon_entity`, `icon` | Dynamic entity driving the icon and optional explicit icon override. Tapping the icon follows the native Tile action (for example toggling a light) or `icon_tap_action`. |
 | `title_entity`, `name` | Entity driving the card title and optional native Tile `name` configuration. |
-| `more_info_entity` | Entity opened when tapping the card header/state (unless `tap_action` is explicitly configured). |
-| `states` | Ordered list of state entries (`entity`, optional `attribute`, optional `label`). Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
+| `more_info_entity` | Entity opened when a card action uses `more-info` without an explicit `entity` (and default card tap target). |
+| `states` | Ordered list of state entries (`entity`, optional `attribute`, optional `label`). Managed in the **Displayed states** panel with entity-scoped attribute picking and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
 | `controls` | Ordered list of control groups. Native groups use `type: native`, `entity`, native Tile `features`, and optional `visibility` conditions. |
 | `color` | Native Tile color selector. Defaults to the state color of the icon entity. |
 | `show_entity_picture` | Displays the icon entity picture instead of the icon. |
 | `hide_state` | Hides the secondary state line. |
+| `time_format` | Native Home Assistant time format selector for timestamp/date states and `last_changed` / `last_updated`. |
+| `tap_action`, `hold_action`, `double_tap_action`, `icon_tap_action`, `icon_hold_action`, `icon_double_tap_action` | Native Home Assistant interaction actions, configurable in the **Interactions** panel. |
 | `vertical` | Switches the Tile card to vertical layout and places all features below the header. |
 | `features_position` | Native Tile option (`inline` or `bottom`). Defaults to `inline` when `controls` are configured and `vertical` is false. |
 
-Additional native Tile options (such as `tap_action`, `icon_tap_action`,
-`hold_action`, `double_tap_action`, `time_format`, and `features`) are passed
+Additional native Tile options (such as card-level `features`) are passed
 through to the underlying Tile card.
 
 ## Native controls and layout
