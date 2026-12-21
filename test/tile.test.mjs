@@ -751,10 +751,17 @@ test("sun and zone visibility conditions forward relevant hass updates while ign
     card.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { entity_id: "sensor.unrelated", state: "1" } } };
     const afterUnrelated = [...counts];
 
-    card.hass = { ...hass, states: { ...hass.states, "sun.sun": { entity_id: "sun.sun", state: "below_horizon" } } };
+    const hassAfterSun = {
+      ...hass,
+      states: { ...hass.states, "sun.sun": { entity_id: "sun.sun", state: "below_horizon" } },
+    };
+    card.hass = hassAfterSun;
     const afterSun = [...counts];
 
-    card.hass = { ...hass, states: { ...hass.states, "zone.home": { entity_id: "zone.home", state: "2" } } };
+    card.hass = {
+      ...hassAfterSun,
+      states: { ...hassAfterSun.states, "zone.home": { entity_id: "zone.home", state: "2" } },
+    };
     const afterZone = [...counts];
 
     card.remove();
@@ -905,7 +912,7 @@ test("editor manages Displayed states with entity-scoped attributes, reordering 
     while (root.querySelector('.state-entries [data-action="remove"]')) {
       root.querySelector('.state-entries [data-action="remove"]').click();
     }
-    const afterRemoveAll = Object.hasOwn(published.at(-1), "states");
+    const afterRemoveAll = published.at(-1).states;
     editor.remove();
 
     return {
@@ -934,7 +941,7 @@ test("editor manages Displayed states with entity-scoped attributes, reordering 
   assert.equal(result.hiddenWhenHideState, true);
   assert.equal(result.statesPreserved, 3);
   assert.equal(result.savedTimeFormat, "24");
-  assert.equal(result.afterRemoveAll, false);
+  assert.deepEqual(result.afterRemoveAll, []);
 });
 
 test("editor delegates standard labels and helpers to hass.localize with fallback", async () => {

@@ -1121,6 +1121,7 @@ function contentFormData(config) {
   const data = { ...config, content_layout: contentLayout(config) };
   delete data.states;
   delete data.controls;
+  for (const key of interactionKeys) delete data[key];
   return data;
 }
 
@@ -1501,7 +1502,8 @@ class MultiEntityTileEditor extends HTMLElement {
       }
       if (!Object.hasOwn(config, "states")) config.states = this.#config.states;
       for (const key of interactionKeys) {
-        if (!Object.hasOwn(config, key)) config[key] = this.#config[key];
+        if (this.#config[key] === undefined) delete config[key];
+        else config[key] = this.#config[key];
       }
       config.controls = this.#config.controls;
       config.features_position = this.#config.features_position;
@@ -1795,10 +1797,7 @@ class MultiEntityTileEditor extends HTMLElement {
 
   #publishStates() {
     const states = this.#stateEntries.flatMap(({ committed }) => (committed ? [{ ...committed }] : []));
-    const next = { ...this.#config };
-    if (states.length) next.states = states;
-    else delete next.states;
-    this.#publish(next, { preserveFormDraft: !this.#hint.hidden });
+    this.#publish({ ...this.#config, states }, { preserveFormDraft: !this.#hint.hidden });
   }
 
   #appendControl(config, committed) {
