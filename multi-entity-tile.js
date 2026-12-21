@@ -1683,12 +1683,20 @@ class MultiEntityTileEditor extends HTMLElement {
     else if (servicesChanged && this.#config) {
       this.#interactionsForm.schema = interactionsSchema(this.#config, this.#hass, this.#lang);
     }
+    this.#syncStatesHass(previous, hass, refreshed);
+    this.#syncControlsHass(previous, hass, refreshed, servicesChanged);
+  }
+
+  #syncStatesHass(previous, hass, refreshed) {
     for (const entry of this.#stateEntries) {
       entry.form.hass = hass;
       if (!refreshed && entityMetaChanged(entry.form.data.entity, previous, hass)) {
         this.#describeState(entry, entry.form.data);
       }
     }
+  }
+
+  #syncControlsHass(previous, hass, refreshed, servicesChanged) {
     for (const entry of this.#entries) {
       entry.form.hass = hass;
       if (entry.featureEditor) entry.featureEditor.hass = hass;
@@ -1702,12 +1710,34 @@ class MultiEntityTileEditor extends HTMLElement {
     }
   }
 
+  #bindRowActions(scope, entry, { entries, list, move, onRemove }) {
+    const { row } = entry;
+    this.#localizeRowChrome(entry, scope);
+    const handle = row.querySelector(".handle");
+    handle.addEventListener("click", (event) => event.preventDefault());
+    handle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const index = entries.indexOf(entry);
+      move(index, index + (event.key === "ArrowUp" ? -1 : 1));
+      handle.focus();
+    });
+    row.querySelector('[data-action="edit"]').addEventListener("click", () => this.#openEntry(scope, entry));
+    row.querySelector('[data-action="remove"]').addEventListener("click", () => {
+      row.remove();
+      entries.splice(entries.indexOf(entry), 1);
+      if (this.#editing?.entry === entry) this.#closeEntry();
+      onRemove();
+    });
+    entries.push(entry);
+    list.append(row);
+  }
+
   #appendState(config, committed) {
     const row = document.importNode(rowTemplate.content.firstElementChild, true);
     const detail = document.importNode(stateDetailTemplate.content.firstElementChild, true);
     const form = detail.querySelector("ha-form");
     const entry = { row, detail, form, committed: committed ? { ...config } : undefined };
-    this.#localizeRowChrome(entry, "state");
     form.hass = this.#hass;
     form.schema = stateSchema();
     form.data = { ...config };
@@ -1723,24 +1753,12 @@ class MultiEntityTileEditor extends HTMLElement {
       event.stopPropagation();
       this.#updateStateEntry(entry, event.detail.value);
     });
-    const handle = row.querySelector(".handle");
-    handle.addEventListener("click", (event) => event.preventDefault());
-    handle.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-      event.preventDefault();
-      const index = this.#stateEntries.indexOf(entry);
-      this.#moveState(index, index + (event.key === "ArrowUp" ? -1 : 1));
-      handle.focus();
+    this.#bindRowActions("state", entry, {
+      entries: this.#stateEntries,
+      list: this.#stateList,
+      move: (from, to) => this.#moveState(from, to),
+      onRemove: () => { if (entry.committed) this.#publishStates(); },
     });
-    row.querySelector('[data-action="edit"]').addEventListener("click", () => this.#openEntry("state", entry));
-    row.querySelector('[data-action="remove"]').addEventListener("click", () => {
-      row.remove();
-      this.#stateEntries.splice(this.#stateEntries.indexOf(entry), 1);
-      if (this.#editing?.entry === entry) this.#closeEntry();
-      if (entry.committed) this.#publishStates();
-    });
-    this.#stateEntries.push(entry);
-    this.#stateList.append(row);
     this.#describeState(entry, config);
     return entry;
   }
@@ -1799,7 +1817,6 @@ class MultiEntityTileEditor extends HTMLElement {
     const form = detail.querySelector("ha-form");
     const kind = config.type || "button";
     const entry = { row, detail, form, kind, committed: committed ? config : undefined };
-    this.#localizeRowChrome(entry, "control");
     form.hass = this.#hass;
     form.schema = controlSchema(kind, this.#hass?.services, this.#lang);
     form.data = { ...config };
@@ -1816,25 +1833,15 @@ class MultiEntityTileEditor extends HTMLElement {
         this.#attachVisibilityEditor(entry).catch(() => this.#showVisibilityEditorError(entry));
       }
     });
-    const handle = row.querySelector(".handle");
-    handle.addEventListener("click", (event) => event.preventDefault());
-    handle.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-      event.preventDefault();
-      const index = this.#entries.indexOf(entry);
-      this.#moveControl(index, index + (event.key === "ArrowUp" ? -1 : 1));
-      handle.focus();
+    this.#bindRowActions("control", entry, {
+      entries: this.#entries,
+      list: this.#list,
+      move: (from, to) => this.#moveControl(from, to),
+      onRemove: () => {
+        this.#syncFeaturesForm();
+        if (entry.committed) this.#publishControls();
+      },
     });
-    row.querySelector('[data-action="edit"]').addEventListener("click", () => this.#openEntry("control", entry));
-    row.querySelector('[data-action="remove"]').addEventListener("click", () => {
-      row.remove();
-      this.#entries.splice(this.#entries.indexOf(entry), 1);
-      if (this.#editing?.entry === entry) this.#closeEntry();
-      this.#syncFeaturesForm();
-      if (entry.committed) this.#publishControls();
-    });
-    this.#entries.push(entry);
-    this.#list.append(row);
     this.#describe(entry, config);
     return entry;
   }
