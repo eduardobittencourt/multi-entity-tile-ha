@@ -843,6 +843,90 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
   assert.deepEqual(result.nativeIconTap, { action: "none" });
 });
 
+test("editor isolates interaction changes from an invalid Content draft and recovery", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    editor.hass = window.makeHass();
+    editor.setConfig({
+      entity: "sensor.progress",
+      more_info_entity: "lock.desk",
+      tap_action: { action: "more-info" },
+      hold_action: { action: "toggle" },
+    });
+    const interactionKeys = [
+      "more_info_entity", "tap_action", "hold_action", "double_tap_action",
+      "icon_tap_action", "icon_hold_action", "icon_double_tap_action",
+    ];
+    const root = editor.shadowRoot;
+    const contentForm = root.querySelector(".content");
+    const interactionsForm = root.querySelector(".interactions");
+    const hint = root.querySelector(".config-hint");
+    const initialExcludesInteractions = interactionKeys.every((key) => !Object.hasOwn(contentForm.data, key));
+
+    const published = [];
+    editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
+
+    const invalidDraft = { ...contentForm.data, entity: "invalid" };
+    contentForm.data = invalidDraft;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: invalidDraft } }));
+    const publishedOnInvalid = published.length;
+
+    interactionsForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: {
+        value: {
+          ...interactionsForm.data,
+          more_info_entity: "",
+          tap_action: { action: "none" },
+          icon_tap_action: { action: "none" },
+          hold_action: undefined,
+        },
+      },
+    }));
+    const draftSurvived = contentForm.data === invalidDraft && !hint.hidden;
+    const afterInteractionEdit = published.at(-1);
+
+    contentForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: {
+        value: {
+          ...invalidDraft,
+          entity: "sensor.progress",
+          name: "Recovered",
+          hold_action: { action: "toggle" },
+          more_info_entity: "lock.desk",
+        },
+      },
+    }));
+    const afterRecovery = published.at(-1);
+    const recoveredExcludesInteractions = interactionKeys.every((key) => !Object.hasOwn(contentForm.data, key));
+
+    return {
+      initialExcludesInteractions,
+      publishedOnInvalid,
+      draftSurvived,
+      afterInteractionEdit,
+      hintHiddenAfterRecovery: hint.hidden,
+      afterRecovery,
+      recoveredExcludesInteractions,
+    };
+  });
+  assert.equal(result.initialExcludesInteractions, true);
+  assert.equal(result.publishedOnInvalid, 0);
+  assert.equal(result.draftSurvived, true);
+  assert.deepEqual(result.afterInteractionEdit, {
+    entity: "sensor.progress",
+    tap_action: { action: "none" },
+    icon_tap_action: { action: "none" },
+  });
+  assert.equal(result.hintHiddenAfterRecovery, true);
+  assert.deepEqual(result.afterRecovery, {
+    entity: "sensor.progress",
+    name: "Recovered",
+    tap_action: { action: "none" },
+    icon_tap_action: { action: "none" },
+  });
+  assert.equal(result.recoveredExcludesInteractions, true);
+});
+
 test("editor manages Displayed states with entity-scoped attributes, reordering and time_format", async () => {
   const result = await page.evaluate(async () => {
     const editor = await customElements.get("multi-entity-tile").getConfigElement();
