@@ -21,7 +21,9 @@ action SHAs, Node version, and check names.
   `persist-credentials: false` to `actions/checkout`.
 - `SONAR_TOKEN` is stored as a GitHub repository secret and is never exposed to
   untrusted fork pull requests. The `SonarQube scan` job runs on `main`,
-  `workflow_dispatch`, and same-repository pull requests only.
+  `workflow_dispatch`, scheduled runs on the default branch, and same-repository
+  pull requests only. Scheduled validation includes SonarQube so it cannot
+  replace a successful main-push scan with a skipped check.
 - Releases resolve tags only to ancestors of the dispatching main revision.
   A separate read-only job verifies the pinned commit's successful CI checks
   through the GitHub API, without executing code or restoring caches from the

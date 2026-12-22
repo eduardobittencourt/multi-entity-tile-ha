@@ -35,6 +35,11 @@ that clean checkout. The publishing script comes from the main-branch commit
 that started the workflow. No workspace or generated build artifact is passed
 from validation to publication.
 
+The publisher resolves lightweight and annotated tags again before draft
+creation and after upload, immediately before publication. If the tag no longer
+points to the verified commit, publication stops; a draft created before a tag
+change remains unpublished and must be reconciled before retrying.
+
 The publisher creates a draft GitHub release, attaches the staged module, and
 publishes only after the upload succeeds. Existing published releases are never
 overwritten.

@@ -45,6 +45,10 @@ npm run test:coverage
 - `test/release-checks.test.ts` verifies that publication requires successful
   CI results and rejects missing, pending, failed, skipped, or superseded runs.
 
+- `test/publish-release.test.ts` uses a mock GitHub CLI to verify lightweight
+  and annotated tags, tag movement before and during upload, API failures, and
+  prerelease flags without publishing a release.
+
 ## Testing guidelines
 
 - Automated tests must stay deterministic and self-contained using synthetic

@@ -122,4 +122,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
         run: bash trusted/scripts/publish_release.sh "$RUNNER_TEMP/multi-entity-tile.js"
