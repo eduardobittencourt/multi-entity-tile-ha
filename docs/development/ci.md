@@ -3,8 +3,8 @@
 [Documentation index](../README.md)
 
 `.github/workflows/validate.yml` defines HACS plugin validation (`HACS`),
-Playwright regression tests with LCOV coverage (`Tests`), and SonarQube Cloud
-analysis (`SonarQube scan`). `.github/workflows/codeql.yml` analyzes JavaScript
+strict TypeScript and generated-artifact checks, Playwright regression tests with LCOV coverage (`Tests`), and SonarQube Cloud
+analysis (`SonarQube scan`). `.github/workflows/codeql.yml` analyzes JavaScript/TypeScript
 and GitHub Actions with `security-extended` queries.
 
 Use the workflow files and `package.json` as the authoritative source for pinned
@@ -40,3 +40,7 @@ Analysis settings live in `sonar-project.properties`; review settings live in
 CI supplies `package.json`'s `version`, full Git history (`fetch-depth: 0`),
 and `coverage/lcov.info` produced by `npm run test:coverage`. The scanner uses
 `-Dsonar.qualitygate.wait=true` so rejected quality gates fail the job.
+
+Static analysis targets `src/` and the TypeScript build tools. The generated
+root JavaScript is excluded to avoid duplicate findings. Browser coverage maps
+the distributed bundle back to TypeScript before the SonarQube scan.

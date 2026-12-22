@@ -46,7 +46,7 @@ jobs:
         run: npm ci
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: Syntax check
+      - name: Type and generated artifact checks
         run: npm run check
       - name: Run regression tests with coverage
         run: npm run test:coverage

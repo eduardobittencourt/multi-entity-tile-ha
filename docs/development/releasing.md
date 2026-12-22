@@ -8,7 +8,9 @@ checks.
 
 ## Publishing a release
 
-1. Update `version` in `package.json`, `CHANGELOG.md`, and (if minimum HA
+1. Run `npm ci`, `npm run build`, `npm run check`, and `npm test`. Commit
+   the generated `multi-entity-tile.js` together with its TypeScript sources.
+   Update `version` in `package.json`, `CHANGELOG.md`, and (if minimum HA
    support changed) `hacs.json` and `README.md`.
 2. Merge the release preparation pull request to `main` after all required
    checks pass.
@@ -18,7 +20,8 @@ checks.
    from `main` in GitHub Actions, entering the tag and whether it is a
    prerelease.
 
-The workflow checks that the tag matches `package.json`, runs a syntax check,
+The workflow checks that the tag matches `package.json`, installs locked development
+dependencies and runs the type, syntax, and generated-artifact checks,
 creates a draft GitHub release, attaches `multi-entity-tile.js` as a release
 asset, and publishes only after the upload succeeds. Existing published releases
 are never overwritten.

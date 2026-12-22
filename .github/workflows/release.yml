@@ -47,6 +47,17 @@ jobs:
           ref: refs/tags/${{ inputs.tag }}
           path: source
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - name: Install locked build dependencies
+        working-directory: source
+        run: npm ci
+      - name: Verify types and distribution artifact
+        working-directory: source
+        run: npm run check
       - name: Verify package version and stage release asset
         working-directory: source
         env:

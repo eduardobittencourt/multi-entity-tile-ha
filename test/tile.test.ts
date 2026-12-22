@@ -1,20 +1,23 @@
+import type { FixtureElement, FixtureConstructor } from "./types.ts";
+import type { CardConfig, FeatureConfig } from "../src/types.ts";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import type { Browser, Page } from "playwright";
 import { chromium } from "playwright";
-import { CoverageCollector } from "./coverage.mjs";
+import { CoverageCollector } from "./coverage.ts";
 
-const fixture = fileURLToPath(new URL("./tile-fixture.js", import.meta.url));
+const fixture = fileURLToPath(new URL("../.build/tile-fixture.js", import.meta.url));
 const modulePath = fileURLToPath(new URL("../multi-entity-tile.js", import.meta.url));
 const coveragePath = process.env.COVERAGE_LCOV;
-const coverage = coveragePath ? new CoverageCollector(modulePath, "multi-entity-tile.js") : undefined;
-let browser;
-let page;
+const coverage = coveragePath ? new CoverageCollector(modulePath) : undefined;
+let browser: Browser;
+let page: Page;
 
 before(async () => { browser = await chromium.launch(); });
 after(async () => {
   await browser?.close();
-  if (coverage && coveragePath) coverage.writeLcov(coveragePath);
+  if (coverage && coveragePath) await coverage.writeLcov(coveragePath);
 });
 beforeEach(async () => {
   page = await browser.newPage();
@@ -29,7 +32,7 @@ afterEach(async () => {
 
 test("editor holds incompatible controls in the draft and preserves compatible features", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     editor.hass = window.makeHass();
     editor.setConfig({
       entity: "sensor.progress",
@@ -38,18 +41,18 @@ test("editor holds incompatible controls in the draft and preserves compatible f
         features: [{ type: "toggle" }, { type: "light-brightness" }],
       }],
     });
-    const configs = [];
+    const configs: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => configs.push(detail.config));
-    const root = editor.shadowRoot;
-    root.querySelector('[data-action="edit"]').click();
-    const form = root.querySelector(".control-detail ha-form");
+    const root = editor.shadowRoot!;
+    root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const form = root.querySelector<FixtureElement>(".control-detail ha-form")!;
     form.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...form.data, entity: "switch.desk" } },
     }));
     const before = configs.length;
-    const hint = root.querySelector(".control-detail .hint").textContent;
-    const draftEntity = root.querySelector(".sub-title").textContent;
-    root.querySelector("hui-card-features-editor").dispatchEvent(new CustomEvent("features-changed", {
+    const hint = root.querySelector<FixtureElement>(".control-detail .hint")!.textContent;
+    const draftEntity = root.querySelector<FixtureElement>(".sub-title")!.textContent;
+    root.querySelector<FixtureElement>("hui-card-features-editor")!.dispatchEvent(new CustomEvent("features-changed", {
       detail: { features: [{ type: "toggle" }] },
     }));
     return { before, hint, draftEntity, controls: configs.at(-1)?.controls };
@@ -62,29 +65,29 @@ test("editor holds incompatible controls in the draft and preserves compatible f
 
 test("editor retains the published control until a replacement is ready", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     editor.hass = window.makeHass();
     const original = { type: "native", entity: "button.start", features: [{ type: "button" }] };
     const config = { entity: "sensor.progress", controls: [original] };
     editor.setConfig(config);
-    const root = editor.shadowRoot;
-    const configs = [];
+    const root = editor.shadowRoot!;
+    const configs: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => configs.push(detail.config));
-    const mainForm = root.querySelector(".content");
+    const mainForm = root.querySelector<FixtureElement>(".content")!;
     const incomplete = { ...config, states: [{}] };
-    mainForm.data = incomplete;
+    mainForm.data = incomplete as CardConfig;
     mainForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: incomplete } }));
-    root.querySelector('[data-action="edit"]').click();
-    const form = root.querySelector(".control-detail ha-form");
+    root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const form = root.querySelector<FixtureElement>(".control-detail ha-form")!;
     form.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...original, entity: "sensor.progress" } },
     }));
-    const picker = root.querySelector("hui-card-features-editor");
+    const picker = root.querySelector<FixtureElement>("hui-card-features-editor")!;
     picker.dispatchEvent(new CustomEvent("features-changed", { detail: { features: [] } }));
     const countBeforeReplacement = configs.length;
-    const waiting = root.querySelector(".control-detail .hint").textContent;
+    const waiting = root.querySelector<FixtureElement>(".control-detail .hint")!.textContent;
     picker.dispatchEvent(new CustomEvent("features-changed", { detail: { features: [{ type: "bar-gauge" }] } }));
-    const draftPreserved = mainForm.data === incomplete && !root.querySelector(".config-hint").hidden;
+    const draftPreserved = mainForm.data === incomplete && !root.querySelector<FixtureElement>(".config-hint")!.hidden;
     return { countBeforeReplacement, waiting, count: configs.length, draftPreserved, published: configs[0] };
   });
   assert.equal(result.countBeforeReplacement, 0);
@@ -99,14 +102,14 @@ test("editor retains the published control until a replacement is ready", async 
 
 test("removing a draft control leaves the saved configuration alone", async () => {
   const emitted = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     editor.setConfig({ entity: "sensor.progress" });
     let events = 0;
     editor.addEventListener("config-changed", () => { events++; });
-    const root = editor.shadowRoot;
-    root.querySelector(".add-control").click();
-    root.querySelector(".back-button").click();
-    root.querySelector('[data-action="remove"]').click();
+    const root = editor.shadowRoot!;
+    root.querySelector<FixtureElement>(".add-control")!.click();
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelector<FixtureElement>('[data-action="remove"]')!.click();
     return events;
   });
   assert.equal(emitted, 0);
@@ -114,24 +117,24 @@ test("removing a draft control leaves the saved configuration alone", async () =
 
 test("editor keeps drafts for equivalent configurations and rejects incomplete states", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     const config = { entity: "sensor.progress", name: "Washer", icon_entity: undefined };
     editor.setConfig(config);
-    const root = editor.shadowRoot;
-    root.querySelector(".add-control").click();
-    const entry = root.querySelector(".control-detail");
-    entry.querySelector("ha-form").dispatchEvent(new CustomEvent("value-changed", {
+    const root = editor.shadowRoot!;
+    root.querySelector<FixtureElement>(".add-control")!.click();
+    const entry = root.querySelector<FixtureElement>(".control-detail")!;
+    entry.querySelector<FixtureElement>("ha-form")!.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { entity: "button.start" } },
     }));
-    const draftWarningHidden = entry.querySelector(".hint").hidden;
+    const draftWarningHidden = entry.querySelector<FixtureElement>(".hint")!.hidden;
     editor.setConfig({ name: "Washer", entity: "sensor.progress" });
     let emitted = 0;
     editor.addEventListener("config-changed", () => { emitted++; });
-    root.querySelector(".content").dispatchEvent(new CustomEvent("value-changed", {
+    root.querySelector<FixtureElement>(".content")!.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...config, states: [{}] } },
     }));
-    return { sameEntry: entry === root.querySelector(".control-detail"), open: !root.querySelector(".sub-view").hidden, draftWarningHidden,
-      emitted, error: root.querySelector(".config-hint").textContent };
+    return { sameEntry: entry === root.querySelector<FixtureElement>(".control-detail")!, open: !root.querySelector<FixtureElement>(".sub-view")!.hidden, draftWarningHidden,
+      emitted, error: root.querySelector<FixtureElement>(".config-hint")!.textContent };
   });
   assert.equal(result.sameEntry, true);
   assert.equal(result.open, true);
@@ -142,7 +145,7 @@ test("editor keeps drafts for equivalent configurations and rejects incomplete s
 
 test("the controls panel opens one detail view and returns to the reorderable list", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     document.body.append(editor);
     editor.hass = window.makeHass();
     editor.setConfig({
@@ -153,39 +156,39 @@ test("the controls panel opens one detail view and returns to the reorderable li
         { type: "toggle", entity: "switch.desk" },
       ],
     });
-    const configs = [];
+    const configs: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => {
       configs.push(detail.config);
       editor.setConfig(structuredClone(detail.config));
     });
-    const root = editor.shadowRoot;
-    const panel = root.querySelector(".controls-panel");
+    const root = editor.shadowRoot!;
+    const panel = root.querySelector<FixtureElement>(".controls-panel")!;
     const initiallyCollapsed = !panel.expanded;
-    panel.shadowRoot.querySelector("button").click();
-    root.querySelector('[data-action="edit"]').click();
-    const detailShown = root.querySelector(".main-view").hidden && !root.querySelector(".sub-view").hidden;
-    const picker = root.querySelector("hui-card-features-editor");
-    let nativeEditor;
+    panel.shadowRoot!.querySelector<FixtureElement>("button")!.click();
+    root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const detailShown = root.querySelector<FixtureElement>(".main-view")!.hidden && !root.querySelector<FixtureElement>(".sub-view")!.hidden;
+    const picker = root.querySelector<FixtureElement>("hui-card-features-editor")!;
+    let nativeEditor: { config: FeatureConfig; saveConfig(feature: FeatureConfig): void } | undefined;
     editor.addEventListener("edit-sub-element", ({ detail }) => { nativeEditor = detail; }, { once: true });
     picker.dispatchEvent(new CustomEvent("edit-detail-element", {
       detail: { subElementConfig: { index: 0, elementConfig: picker.features[0] } },
     }));
-    nativeEditor.saveConfig({ ...nativeEditor.config, action_name: "Start" });
-    const savedFeature = configs.at(-1).controls[0].features[0];
-    root.querySelector(".back-button").click();
-    const listShown = panel.expanded && !root.querySelector(".main-view").hidden &&
-      root.querySelector(".sub-view").hidden && !root.querySelector(".control-detail");
-    root.querySelector(".handle").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
-    const keyboardOrder = configs.at(-1).controls.map(({ entity }) => entity);
-    root.querySelector(".controls-sortable").dispatchEvent(new CustomEvent("item-moved", {
+    nativeEditor!.saveConfig({ ...nativeEditor!.config, action_name: "Start" });
+    const savedFeature = configs.at(-1)!.controls![0].features![0];
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    const listShown = panel.expanded && !root.querySelector<FixtureElement>(".main-view")!.hidden &&
+      root.querySelector<FixtureElement>(".sub-view")!.hidden && !root.querySelector<FixtureElement>(".control-detail")!;
+    root.querySelector<FixtureElement>(".handle")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    const keyboardOrder = configs.at(-1)!.controls!.map(({ entity }) => entity);
+    root.querySelector<FixtureElement>(".controls-sortable")!.dispatchEvent(new CustomEvent("item-moved", {
       detail: { oldIndex: 1, newIndex: 0 },
     }));
     await Promise.resolve();
-    const dragOrder = configs.at(-1).controls.map(({ entity }) => entity);
-    const rowOrder = [...root.querySelectorAll(".feature-title")].map(({ textContent }) => textContent);
-    root.querySelector('[data-action="remove"]').click();
-    root.querySelector('[data-action="edit"]').click();
-    const remainingEntity = root.querySelector(".control-detail ha-form").data.entity;
+    const dragOrder = configs.at(-1)!.controls!.map(({ entity }) => entity);
+    const rowOrder = [...root.querySelectorAll<FixtureElement>(".feature-title")].map(({ textContent }) => textContent);
+    root.querySelector<FixtureElement>('[data-action="remove"]')!.click();
+    root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const remainingEntity = root.querySelector<FixtureElement>(".control-detail ha-form")!.data.entity;
     const positionPreserved = configs.every(({ features_position }) => features_position === "bottom");
     return { initiallyCollapsed, detailShown, savedFeature, listShown, keyboardOrder, dragOrder, rowOrder,
       remainingEntity, positionPreserved };
@@ -203,8 +206,8 @@ test("the controls panel opens one detail view and returns to the reorderable li
 
 test("the position picker round-trips to the native layout and remembers inline in vertical mode", async () => {
   const result = await page.evaluate(async () => {
-    const Card = customElements.get("multi-entity-tile");
-    const card = document.createElement("multi-entity-tile");
+    const Card = (customElements.get("multi-entity-tile") as FixtureConstructor);
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     const editor = await Card.getConfigElement();
     const config = {
       entity: "sensor.progress",
@@ -216,21 +219,21 @@ test("the position picker round-trips to the native layout and remembers inline 
     editor.setConfig(config);
     card.setConfig(config);
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const root = editor.shadowRoot;
-    const picker = root.querySelector(".features-form");
-    const content = root.querySelector(".content");
-    const published = [];
+    const root = editor.shadowRoot!;
+    const picker = root.querySelector<FixtureElement>(".features-form")!;
+    const content = root.querySelector<FixtureElement>(".content")!;
+    const published: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => {
       published.push(detail.config);
       card.setConfig(detail.config);
       editor.setConfig(structuredClone(detail.config));
     });
     const layout = () => {
-      const renderer = card.shadowRoot.querySelector("multi-entity-tile-renderer");
+      const renderer = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
       const { inline, below, columns } = renderer._featureLayout(renderer._config);
       return { inline: inline.map(({ entity }) => entity), below: below.map(({ entity }) => entity), columns };
     };
-    const change = (form, value) => form.dispatchEvent(new CustomEvent("value-changed", { detail: { value } }));
+    const change = (form: FixtureElement, value: Record<string, unknown>) => form.dispatchEvent(new CustomEvent("value-changed", { detail: { value } }));
     const defaultPosition = picker.data.features_position;
     change(picker, { features_position: "bottom" });
     const bottom = layout();
@@ -267,26 +270,26 @@ test("the position picker round-trips to the native layout and remembers inline 
 
 test("card applies an updated configuration even if its caller reuses the object", async () => {
   const iconEntity = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     const config = { entity: "sensor.progress", icon_entity: "light.desk" };
     card.setConfig(config);
     await customElements.whenDefined("multi-entity-tile-renderer");
     config.icon_entity = "switch.desk";
     card.setConfig(config);
-    return card.shadowRoot.querySelector("multi-entity-tile-renderer")._config.entity;
+    return card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!._config.entity;
   });
   assert.equal(iconEntity, "switch.desk");
 });
 
 test("three-column layout leaves its stylesheet unchanged on subsequent renders", async () => {
   const writes = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     const control = { type: "native", entity: "button.start", features: [{ type: "button" }] };
     card.setConfig({ entity: "sensor.progress", controls: Array(4).fill(control) });
     card.hass = window.makeHass();
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const renderer = card.shadowRoot.querySelector("multi-entity-tile-renderer");
-    const features = renderer.renderRoot.querySelector("hui-card-features");
+    const renderer = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const features = renderer.renderRoot.querySelector<FixtureElement>("hui-card-features")!;
     let writes = 0;
     Object.defineProperty(features, "style", {
       value: new Proxy(features.style, {
@@ -308,7 +311,7 @@ test("three-column layout leaves its stylesheet unchanged on subsequent renders"
 
 test("native adapter preserves icon actions, state sources and distinct feature entities", async () => {
   const result = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     const config = {
       entity: "sensor.progress", icon_entity: "light.desk", more_info_entity: "button.start",
       states: [{ entity: "sensor.progress" }, { entity: "switch.desk", label: "Extra" }],
@@ -318,26 +321,26 @@ test("native adapter preserves icon actions, state sources and distinct feature 
     const hass = window.makeHass();
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const native = card.shadowRoot.querySelector("multi-entity-tile-renderer");
+    const native = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
     card.setConfig(structuredClone(config));
     const initialWrites = native.hassWrites;
     for (let index = 0; index < 10_000; index++) {
-      card.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { state: String(index) } } };
+      card.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { entity_id: "sensor.unrelated", state: String(index) } } };
     }
     const unrelatedWrites = native.hassWrites - initialWrites;
-    card.hass = { ...hass, states: { ...hass.states, "sensor.progress": { state: "40" } } };
+    card.hass = { ...hass, states: { ...hass.states, "sensor.progress": { entity_id: "sensor.progress", state: "40" } } };
     return {
       native: native._config, unrelatedWrites,
       relevantWrites: native.hassWrites - initialWrites,
-      sameRenderer: native === card.shadowRoot.querySelector("multi-entity-tile-renderer"),
-      displays: [...native.renderRoot.querySelectorAll("state-display")].map((node) => node.stateObj.state),
+      sameRenderer: native === card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!,
+      displays: [...native.renderRoot.querySelectorAll<FixtureElement>("state-display")].map((node) => node.stateObj!.state),
     };
   });
   assert.equal(result.native.entity, "light.desk");
   assert.deepEqual(result.native.icon_tap_action, { action: "toggle" });
   assert.deepEqual(result.native.tap_action, { action: "more-info", entity: "button.start" });
-  assert.equal(result.native.features[0].entity, "button.start");
-  assert.deepEqual(result.native.features[0].feature, { type: "button" });
+  assert.equal(result.native.features![0].entity, "button.start");
+  assert.deepEqual(result.native.features![0].feature, { type: "button" });
   assert.deepEqual(result.displays, ["40", "off"]);
   assert.equal(result.unrelatedWrites, 0);
   assert.equal(result.relevantWrites, 1);
@@ -346,19 +349,19 @@ test("native adapter preserves icon actions, state sources and distinct feature 
 
 test("feature wrapper applies props before configuration and retains a legacy icon", async () => {
   const result = await page.evaluate(async () => {
-    document.createElement("multi-entity-tile");
+    document.createElement("multi-entity-tile") as FixtureElement;
     await customElements.whenDefined("multi-entity-tile-feature");
-    const feature = document.createElement("multi-entity-tile-feature");
+    const feature = document.createElement("multi-entity-tile-feature") as FixtureElement;
     const hass = window.makeHass();
     feature.hass = hass;
     feature.color = "blue";
     feature.position = "inline";
     feature.setConfig({ entity: "button.start", feature: { type: "button" } });
-    const native = feature.shadowRoot.lastElementChild;
+    const native = feature.shadowRoot!.lastElementChild as FixtureElement;
     feature.setConfig({
       entity: "button.start", control: { type: "button", entity: "button.start", icon: "mdi:play", label: 1 },
     });
-    const button = feature.shadowRoot.lastElementChild;
+    const button = feature.shadowRoot!.lastElementChild as FixtureElement;
     const icon = button.firstElementChild;
     feature.hass = { ...hass };
     return { applied: native.hass === hass && native.color === "blue" && native.position === "inline",
@@ -369,7 +372,7 @@ test("feature wrapper applies props before configuration and retains a legacy ic
 
 test("reports malformed identifiers and feature lists as configuration errors", async () => {
   const messages = await page.evaluate(() => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     return [
       null,
       { entity: ["sensor.progress"] },
@@ -382,19 +385,19 @@ test("reports malformed identifiers and feature lists as configuration errors", 
       try {
         card.setConfig(config);
       } catch (error) {
-        return error.message;
+        return (error instanceof Error ? error.message : String(error));
       }
     });
   });
-  assert.match(messages[0], /configuration/);
-  assert.match(messages[1], /entity/);
-  assert.match(messages[2], /features/);
-  assert.match(messages[3], /visibility/);
+  assert.match(messages[0]!, /configuration/);
+  assert.match(messages[1]!, /entity/);
+  assert.match(messages[2]!, /features/);
+  assert.match(messages[3]!, /visibility/);
 });
 
 test("card updates conditional controls dynamically, deduplicates observers and honors preview mode", async () => {
   const result = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     document.body.append(card);
     const visibility = [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }];
     card.setConfig({
@@ -409,12 +412,12 @@ test("card updates conditional controls dynamically, deduplicates observers and 
     const hass = window.makeHass();
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const getRenderer = () => card.shadowRoot.querySelector("multi-entity-tile-renderer");
-    const getObserver = () => card.shadowRoot.querySelector("multi-entity-tile-visibility");
-    const featureCount = () => getRenderer()._config.features.length;
+    const getRenderer = () => card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const getObserver = () => card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-visibility")!;
+    const featureCount = () => getRenderer()._config.features!.length;
     const renderer = getRenderer();
     const observer = getObserver();
-    const observerCount = card.shadowRoot.querySelectorAll("multi-entity-tile-visibility").length;
+    const observerCount = card.shadowRoot!.querySelectorAll<FixtureElement>("multi-entity-tile-visibility").length;
     const lockedCount = featureCount();
     const lockedRows = card.getGridOptions().rows;
 
@@ -422,7 +425,7 @@ test("card updates conditional controls dynamically, deduplicates observers and 
     card.addEventListener("card-updated", () => { cardUpdates++; });
     const writesBefore = renderer.hassWrites;
     for (let i = 0; i < 1000; i++) {
-      card.hass = { ...hass, states: { ...hass.states, "sensor.other": { state: String(i) } } };
+      card.hass = { ...hass, states: { ...hass.states, "sensor.other": { entity_id: "sensor.other", state: String(i) } } };
     }
     const unrelatedWrites = renderer.hassWrites - writesBefore;
     const sameRenderer = renderer === getRenderer();
@@ -468,7 +471,7 @@ test("card updates conditional controls dynamically, deduplicates observers and 
 
 test("visible controls retain their own feature type and entity when a middle control is hidden", async () => {
   const result = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     document.body.append(card);
     card.setConfig({
       entity: "sensor.progress",
@@ -482,13 +485,13 @@ test("visible controls retain their own feature type and entity when a middle co
       ],
     });
     const hass = window.makeHass();
-    const setSwitch = (state) => {
+    const setSwitch = (state: string) => {
       card.hass = { ...hass, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state } } };
     };
     const controlBindings = () => {
-      const renderer = card.shadowRoot.querySelector("multi-entity-tile-renderer");
-      return Array.from(renderer.renderRoot.querySelectorAll("multi-entity-tile-feature"), (wrapper) => {
-        const widget = wrapper.shadowRoot.querySelector("hui-card-feature");
+      const renderer = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+      return Array.from(renderer.renderRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature"), (wrapper) => {
+        const widget = wrapper.shadowRoot!.querySelector<FixtureElement>("hui-card-feature")!;
         return [widget.context.entity_id, widget.feature.type];
       });
     };
@@ -508,7 +511,7 @@ test("visible controls retain their own feature type and entity when a middle co
 
 test("a pending legacy action keeps its button disabled across visibility changes", async () => {
   const result = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     document.body.append(card);
     const legacy = { entity: "button.start" };
     card.setConfig({
@@ -523,8 +526,8 @@ test("a pending legacy action keeps its button disabled across visibility change
       ],
     });
     const hass = window.makeHass();
-    const calls = [];
-    let rejectCall;
+    const calls: unknown[][] = [];
+    let rejectCall: ((reason: Error) => void) | undefined;
     hass.callService = (...args) => {
       calls.push(args);
       return new Promise((_, reject) => { rejectCall = reject; });
@@ -532,8 +535,8 @@ test("a pending legacy action keeps its button disabled across visibility change
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
     const mountedButtons = () => Array.from(
-      card.shadowRoot.querySelector("multi-entity-tile-renderer").shadowRoot.querySelectorAll("multi-entity-tile-feature"),
-      (wrapper) => wrapper.shadowRoot.querySelector("ha-control-button"),
+      card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!.shadowRoot!.querySelectorAll<FixtureElement>("multi-entity-tile-feature"),
+      (wrapper) => wrapper.shadowRoot!.querySelector<FixtureElement>("ha-control-button")!,
     ).filter(Boolean);
     const [originalButton] = mountedButtons();
     originalButton.click();
@@ -542,7 +545,7 @@ test("a pending legacy action keeps its button disabled across visibility change
     const [replacement, otherButton] = mountedButtons();
     const disabledDuringCall = [replacement.disabled, otherButton.disabled];
     replacement.click();
-    rejectCall(new Error("Service failed"));
+    rejectCall!(new Error("Service failed"));
     await Promise.resolve();
     return { immediatelyDisabled, disabledDuringCall, reenabled: !replacement.disabled, calls };
   });
@@ -554,7 +557,7 @@ test("a pending legacy action keeps its button disabled across visibility change
 
 test("visibility fallback evaluates numeric_state, user, logical groups and current entity", async () => {
   const result = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     document.body.append(card);
     card.setConfig({
       entity: "sensor.progress",
@@ -581,7 +584,7 @@ test("visibility fallback evaluates numeric_state, user, logical groups and curr
     hass.states["sensor.progress"] = { entity_id: "sensor.progress", state: "50" };
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const featureCount = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")._config.features.length;
+    const featureCount = () => card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!._config.features!.length;
     const whileSwitchOff = featureCount();
     card.hass = { ...hass, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state: "on" } } };
     const whileAllMet = featureCount();
@@ -595,23 +598,23 @@ test("visibility fallback evaluates numeric_state, user, logical groups and curr
 
 test("editor lazily mounts visibility editor, preserves conditions and removes empty lists", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     document.body.append(editor);
     editor.hass = window.makeHass();
     editor.setConfig({
       entity: "lock.desk",
       controls: [{ type: "native", entity: "button.start", features: [{ type: "button" }] }],
     });
-    const configs = [];
+    const configs: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => configs.push(detail.config));
-    const root = editor.shadowRoot;
-    root.querySelector('[data-action="edit"]').click();
-    const entry = root.querySelector(".control-detail");
-    const beforeOpen = Boolean(entry.querySelector("hui-card-visibility-editor"));
-    const visPanel = entry.querySelector(".visibility");
-    visPanel.shadowRoot.querySelector("button").click();
+    const root = editor.shadowRoot!;
+    root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const entry = root.querySelector<FixtureElement>(".control-detail")!;
+    const beforeOpen = Boolean(entry.querySelector<FixtureElement>("hui-card-visibility-editor")!);
+    const visPanel = entry.querySelector<FixtureElement>(".visibility")!;
+    visPanel.shadowRoot!.querySelector<FixtureElement>("button")!.click();
     await Promise.resolve();
-    const visEd = entry.querySelector("hui-card-visibility-editor");
+    const visEd = entry.querySelector<FixtureElement>("hui-card-visibility-editor")!;
     const initialEntityId = visEd?.entityId;
     const cond = [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }];
     visEd.dispatchEvent(new CustomEvent("value-changed", {
@@ -619,15 +622,15 @@ test("editor lazily mounts visibility editor, preserves conditions and removes e
       detail: { value: { visibility: cond } },
     }));
     const added = configs.at(-1)?.controls?.[0];
-    const summaryWithCond = entry.querySelector(".visibility-summary").textContent;
-    const captionWithCond = root.querySelector(".entries .secondary").textContent;
+    const summaryWithCond = entry.querySelector<FixtureElement>(".visibility-summary")!.textContent;
+    const captionWithCond = root.querySelector<FixtureElement>(".entries .secondary")!.textContent;
 
     visEd.dispatchEvent(new CustomEvent("value-changed", {
       bubbles: true,
       detail: { value: {} },
     }));
     const cleared = configs.at(-1)?.controls?.[0];
-    const summaryCleared = entry.querySelector(".visibility-summary").textContent;
+    const summaryCleared = entry.querySelector<FixtureElement>(".visibility-summary")!.textContent;
     editor.remove();
     return {
       beforeOpen,
@@ -652,7 +655,7 @@ test("editor lazily mounts visibility editor, preserves conditions and removes e
 
 test("editor and validation default to English and localize dynamically for pt-BR", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     editor.hass = window.makeHass({ language: "en" });
     editor.setConfig({
       entity: "lock.desk",
@@ -661,38 +664,38 @@ test("editor and validation default to English and localize dynamically for pt-B
         visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
       }],
     });
-    const root = editor.shadowRoot;
-    root.querySelector('[data-action="edit"]').click();
-    const enHeading = root.querySelector(".controls-heading").textContent;
-    const enAdd = root.querySelector(".add-control-label").textContent;
-    const enVis = root.querySelector(".visibility-summary").textContent;
-    const enRemove = root.querySelector('[data-action="remove"]').label;
-    const form = root.querySelector(".content");
+    const root = editor.shadowRoot!;
+    root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const enHeading = root.querySelector<FixtureElement>(".controls-heading")!.textContent;
+    const enAdd = root.querySelector<FixtureElement>(".add-control-label")!.textContent;
+    const enVis = root.querySelector<FixtureElement>(".visibility-summary")!.textContent;
+    const enRemove = root.querySelector<FixtureElement>('[data-action="remove"]')!.label;
+    const form = root.querySelector<FixtureElement>(".content")!;
     const enEntityLabel = form.computeLabel({ name: "entity" });
     const enContent = form.schema[1].title;
 
     editor.hass = window.makeHass({ language: "pt-BR" });
-    const ptHeading = root.querySelector(".controls-heading").textContent;
-    const ptAdd = root.querySelector(".add-control-label").textContent;
-    const ptVis = root.querySelector(".visibility-summary").textContent;
-    const ptRemove = root.querySelector('[data-action="remove"]').label;
-    const ptPositions = root.querySelector(".features-form").schema[0].selector.select.options.map(({ label }) => label);
+    const ptHeading = root.querySelector<FixtureElement>(".controls-heading")!.textContent;
+    const ptAdd = root.querySelector<FixtureElement>(".add-control-label")!.textContent;
+    const ptVis = root.querySelector<FixtureElement>(".visibility-summary")!.textContent;
+    const ptRemove = root.querySelector<FixtureElement>('[data-action="remove"]')!.label;
+    const ptPositions = root.querySelector<FixtureElement>(".features-form")!.schema[0].selector.select.options.map(({ label }) => label);
     const ptEntityLabel = form.computeLabel({ name: "entity" });
     const ptContent = form.schema[1].title;
 
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     card.hass = window.makeHass({ language: "pt-BR" });
     let ptError = "";
     try {
       card.setConfig({ entity: "invalid" });
     } catch (error) {
-      ptError = error.message;
+      ptError = (error instanceof Error ? error.message : String(error));
     }
 
     return {
       enHeading, enAdd, enVis, enRemove, enEntityLabel, enContent,
       ptHeading, ptAdd, ptVis, ptRemove, ptEntityLabel, ptContent, ptPositions, ptError,
-      cardMeta: window.customCards.find((entry) => entry.type === "multi-entity-tile"),
+      cardMeta: window.customCards!.find((entry) => entry.type === "multi-entity-tile"),
     };
   });
   assert.equal(result.enHeading, "Controls");
@@ -715,7 +718,7 @@ test("editor and validation default to English and localize dynamically for pt-B
 
 test("sun and zone visibility conditions forward relevant hass updates while ignoring unrelated entities", async () => {
   const result = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     document.body.append(card);
     card.setConfig({
       entity: "sensor.progress",
@@ -737,14 +740,14 @@ test("sun and zone visibility conditions forward relevant hass updates while ign
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
 
-    const observers = [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")];
+    const observers = [...card.shadowRoot!.querySelectorAll<FixtureElement>("multi-entity-tile-visibility")];
     const counts = [0, 0];
     observers.forEach((observer, index) => {
       const proto = Object.getPrototypeOf(observer);
       const desc = Object.getOwnPropertyDescriptor(proto, "hass");
       Object.defineProperty(observer, "hass", {
-        get() { return desc.get.call(this); },
-        set(value) { counts[index]++; desc.set.call(this, value); },
+        get() { return desc!.get!.call(this); },
+        set(value) { counts[index]++; desc!.set!.call(this, value); },
       });
     });
 
@@ -775,7 +778,7 @@ test("sun and zone visibility conditions forward relevant hass updates while ign
 
 test("editor exposes Interactions panel and card preserves more_info_entity on explicit more-info actions", async () => {
   const result = await page.evaluate(async () => {
-    const Card = customElements.get("multi-entity-tile");
+    const Card = (customElements.get("multi-entity-tile") as FixtureConstructor);
     const editor = await Card.getConfigElement();
     const hass = window.makeHass();
     editor.hass = hass;
@@ -784,16 +787,16 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
       icon_entity: "light.desk",
       more_info_entity: "lock.desk",
     });
-    const root = editor.shadowRoot;
-    const sectionOrder = [...root.querySelectorAll(".main-view > .content, .main-view > .states-panel, .main-view > .interactions, .main-view > .controls-panel")]
+    const root = editor.shadowRoot!;
+    const sectionOrder = [...root.querySelectorAll<FixtureElement>(".main-view > .content, .main-view > .states-panel, .main-view > .interactions, .main-view > .controls-panel")]
       .map((node) => node.className);
-    const interactionsForm = root.querySelector(".interactions");
+    const interactionsForm = root.querySelector<FixtureElement>(".interactions")!;
     const interactions = interactionsForm.schema[0];
     const tapField = interactions.schema.find(({ name }) => name === "tap_action");
     const iconTapField = interactions.schema.find(({ name }) => name === "icon_tap_action");
     const optionalActions = interactions.schema.find(({ type }) => type === "optional_actions");
 
-    const published = [];
+    const published: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
     interactionsForm.dispatchEvent(new CustomEvent("value-changed", {
       detail: {
@@ -806,24 +809,24 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
       },
     }));
 
-    const card = document.createElement("multi-entity-tile");
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
     card.setConfig(published.at(-1));
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const nativeConfig = card.shadowRoot.querySelector("multi-entity-tile-renderer")._config;
+    const nativeConfig = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!._config;
 
     editor.setConfig({ entity: "sensor.progress", icon_entity: "sensor.progress" });
     const sensorIconTap = interactionsForm.schema[0]
-      .schema.find(({ name }) => name === "icon_tap_action").selector.ui_action.default_action;
+      .schema.find(({ name }) => name === "icon_tap_action")!.selector.ui_action.default_action;
 
     return {
       sectionOrder,
       interactionsIcon: interactions.icon,
-      tapDefault: tapField.selector.ui_action.default_action,
-      tapContext: tapField.context,
-      lightIconDefault: iconTapField.selector.ui_action.default_action,
+      tapDefault: tapField!.selector.ui_action.default_action,
+      tapContext: tapField!.context,
+      lightIconDefault: iconTapField!.selector.ui_action.default_action,
       sensorIconDefault: sensorIconTap,
-      optionalActionNames: optionalActions.schema.map(({ name }) => name),
+      optionalActionNames: optionalActions!.schema.map(({ name }) => name),
       nativeTap: nativeConfig.tap_action,
       nativeHold: nativeConfig.hold_action,
       nativeIconTap: nativeConfig.icon_tap_action,
@@ -845,7 +848,7 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
 
 test("editor isolates interaction changes from an invalid Content draft and recovery", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     editor.hass = window.makeHass();
     editor.setConfig({
       entity: "sensor.progress",
@@ -857,13 +860,13 @@ test("editor isolates interaction changes from an invalid Content draft and reco
       "more_info_entity", "tap_action", "hold_action", "double_tap_action",
       "icon_tap_action", "icon_hold_action", "icon_double_tap_action",
     ];
-    const root = editor.shadowRoot;
-    const contentForm = root.querySelector(".content");
-    const interactionsForm = root.querySelector(".interactions");
-    const hint = root.querySelector(".config-hint");
+    const root = editor.shadowRoot!;
+    const contentForm = root.querySelector<FixtureElement>(".content")!;
+    const interactionsForm = root.querySelector<FixtureElement>(".interactions")!;
+    const hint = root.querySelector<FixtureElement>(".config-hint")!;
     const initialExcludesInteractions = interactionKeys.every((key) => !Object.hasOwn(contentForm.data, key));
 
-    const published = [];
+    const published: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
 
     const invalidDraft = { ...contentForm.data, entity: "invalid" };
@@ -929,7 +932,7 @@ test("editor isolates interaction changes from an invalid Content draft and reco
 
 test("editor manages Displayed states with entity-scoped attributes, reordering and time_format", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
     document.body.append(editor);
     editor.hass = window.makeHass();
     editor.setConfig({
@@ -939,71 +942,71 @@ test("editor manages Displayed states with entity-scoped attributes, reordering 
         { entity: "light.desk", attribute: "brightness" },
       ],
     });
-    const published = [];
+    const published: CardConfig[] = [];
     editor.addEventListener("config-changed", ({ detail }) => {
       published.push(detail.config);
       editor.setConfig(structuredClone(detail.config));
     });
-    const root = editor.shadowRoot;
-    const statesPanel = root.querySelector(".states-panel");
-    const contentForm = root.querySelector(".content");
-    const timeFormatField = contentForm.schema.find(({ name }) => name === "content")
+    const root = editor.shadowRoot!;
+    const statesPanel = root.querySelector<FixtureElement>(".states-panel")!;
+    const contentForm = root.querySelector<FixtureElement>(".content")!;
+    const timeFormatField = contentForm.schema.find(({ name }) => name === "content")!
       .schema.find(({ name }) => name === "time_format");
 
-    const initialTitles = [...root.querySelectorAll(".state-entries .feature-title")].map(({ textContent }) => textContent);
-    const initialSubtitles = [...root.querySelectorAll(".state-entries .secondary")].map(({ textContent }) => textContent);
+    const initialTitles = [...root.querySelectorAll<FixtureElement>(".state-entries .feature-title")].map(({ textContent }) => textContent);
+    const initialSubtitles = [...root.querySelectorAll<FixtureElement>(".state-entries .secondary")].map(({ textContent }) => textContent);
 
-    root.querySelector('.state-entries [data-action="edit"]').click();
-    const detailForm = root.querySelector(".state-detail ha-form");
+    root.querySelector<FixtureElement>('.state-entries [data-action="edit"]')!.click();
+    const detailForm = root.querySelector<FixtureElement>(".state-detail ha-form")!;
     const attrSchema = detailForm.schema.find(({ name }) => name === "attribute");
     const attrHelper = detailForm.computeHelper({ name: "attribute" });
 
     detailForm.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { entity: "", label: "Job" } },
     }));
-    const invalidHint = root.querySelector(".state-detail .hint").textContent;
+    const invalidHint = root.querySelector<FixtureElement>(".state-detail .hint")!.textContent;
     const publishesAfterInvalid = published.length;
 
     detailForm.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { entity: "sensor.progress", attribute: "last_changed", label: "Updated" } },
     }));
-    root.querySelector(".back-button").click();
-    const returnedToStates = statesPanel.expanded && !root.querySelector(".main-view").hidden;
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    const returnedToStates = statesPanel.expanded && !root.querySelector<FixtureElement>(".main-view")!.hidden;
 
-    root.querySelector(".state-entries .handle").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
-    const keyboardOrder = published.at(-1).states.map(({ entity }) => entity);
+    root.querySelector<FixtureElement>(".state-entries .handle")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    const keyboardOrder = published.at(-1)!.states!.map(({ entity }) => entity);
 
-    root.querySelector(".states-sortable").dispatchEvent(new CustomEvent("item-moved", {
+    root.querySelector<FixtureElement>(".states-sortable")!.dispatchEvent(new CustomEvent("item-moved", {
       detail: { oldIndex: 1, newIndex: 0 },
     }));
     await Promise.resolve();
-    const dragOrder = published.at(-1).states.map(({ entity }) => entity);
+    const dragOrder = published.at(-1)!.states!.map(({ entity }) => entity);
 
-    root.querySelector(".add-state").click();
-    const addedStates = published.at(-1).states.length;
-    root.querySelector(".back-button").click();
+    root.querySelector<FixtureElement>(".add-state")!.click();
+    const addedStates = published.at(-1)!.states!.length;
+    root.querySelector<FixtureElement>(".back-button")!.click();
 
     contentForm.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...contentForm.data, hide_state: true, time_format: "24" } },
     }));
     const hiddenWhenHideState = statesPanel.hidden;
-    const statesPreserved = published.at(-1).states.length;
-    const savedTimeFormat = published.at(-1).time_format;
+    const statesPreserved = published.at(-1)!.states!.length;
+    const savedTimeFormat = published.at(-1)!.time_format;
 
     contentForm.dispatchEvent(new CustomEvent("value-changed", {
       detail: { value: { ...contentForm.data, hide_state: false } },
     }));
-    while (root.querySelector('.state-entries [data-action="remove"]')) {
-      root.querySelector('.state-entries [data-action="remove"]').click();
+    while (root.querySelector<FixtureElement>('.state-entries [data-action="remove"]')!) {
+      root.querySelector<FixtureElement>('.state-entries [data-action="remove"]')!.click();
     }
-    const afterRemoveAll = published.at(-1).states;
+    const afterRemoveAll = published.at(-1)!.states;
     editor.remove();
 
     return {
-      timeFormatSelector: timeFormatField.selector,
+      timeFormatSelector: timeFormatField!.selector,
       initialTitles, initialSubtitles,
-      attrSelector: attrSchema.selector,
-      attrContext: attrSchema.context,
+      attrSelector: attrSchema!.selector,
+      attrContext: attrSchema!.context,
       attrHelper,
       invalidHint, publishesAfterInvalid,
       returnedToStates, keyboardOrder, dragOrder,
@@ -1015,7 +1018,7 @@ test("editor manages Displayed states with entity-scoped attributes, reordering 
   assert.deepEqual(result.initialSubtitles, ["Job", "brightness"]);
   assert.deepEqual(result.attrSelector, { attribute: {} });
   assert.deepEqual(result.attrContext, { filter_entity: "entity" });
-  assert.match(result.attrHelper, /last_changed/);
+  assert.match(result.attrHelper!, /last_changed/);
   assert.match(result.invalidHint, /entity/);
   assert.equal(result.publishesAfterInvalid, 0);
   assert.equal(result.returnedToStates, true);
@@ -1030,8 +1033,8 @@ test("editor manages Displayed states with entity-scoped attributes, reordering 
 
 test("editor delegates standard labels and helpers to hass.localize with fallback", async () => {
   const result = await page.evaluate(async () => {
-    const editor = await customElements.get("multi-entity-tile").getConfigElement();
-    const deStrings = {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    const deStrings: Record<string, string> = {
       "ui.panel.lovelace.editor.card.generic.content": "Inhalt",
       "ui.panel.lovelace.editor.card.generic.interactions": "Interaktionen",
       "ui.panel.lovelace.editor.card.generic.icon": "Symbol",
@@ -1053,23 +1056,23 @@ test("editor delegates standard labels and helpers to hass.localize with fallbac
         visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
       }],
     });
-    const root = editor.shadowRoot;
-    const form = root.querySelector(".content");
-    const interactionsForm = root.querySelector(".interactions");
-    root.querySelector('.entries [data-action="edit"]').click();
+    const root = editor.shadowRoot!;
+    const form = root.querySelector<FixtureElement>(".content")!;
+    const interactionsForm = root.querySelector<FixtureElement>(".interactions")!;
+    root.querySelector<FixtureElement>('.entries [data-action="edit"]')!.click();
     return {
       contentTitle: form.schema[1].title,
       interactionsTitle: interactionsForm.schema[0].title,
-      horizontalLabel: form.schema[1].schema.find(({ name }) => name === "content_layout")
+      horizontalLabel: form.schema[1].schema.find(({ name }) => name === "content_layout")!
         .selector.select.options[0].label,
       iconLabel: form.computeLabel({ name: "icon" }),
       colorLabel: form.computeLabel({ name: "color" }),
       tapLabel: interactionsForm.computeLabel({ name: "tap_action" }),
       tapHelper: interactionsForm.computeHelper({ name: "tap_action" }),
       primaryEntityFallback: form.computeLabel({ name: "entity" }),
-      backLabel: root.querySelector(".back-button").label,
-      removeLabel: root.querySelector('.entries [data-action="remove"]').label,
-      visibilitySummary: root.querySelector(".visibility-summary").textContent,
+      backLabel: root.querySelector<FixtureElement>(".back-button")!.label,
+      removeLabel: root.querySelector<FixtureElement>('.entries [data-action="remove"]')!.label,
+      visibilitySummary: root.querySelector<FixtureElement>(".visibility-summary")!.textContent,
     };
   });
   assert.deepEqual(result, {

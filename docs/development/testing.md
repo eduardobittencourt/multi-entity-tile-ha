@@ -11,24 +11,34 @@
 
 ```sh
 npm ci
+npm run build
 npx playwright install chromium
 ```
 
 ## Validation commands
 
 ```sh
+npm run build
 npm run check
 npm test
 npm run test:coverage
 ```
 
-- `npm run check` verifies JavaScript syntax with `node --check`.
-- `npm test` runs the regression suite in `test/tile.test.mjs` against
-  synthetic Home Assistant custom element fixtures (`test/tile-fixture.js`) in
-  headless Chromium.
+- `npm run build` bundles the TypeScript card into `multi-entity-tile.js`,
+  creates its source map, and compiles the synthetic browser fixture into `.build/`.
+  Commit the generated root JavaScript file alongside source changes.
+- `npm run check` checks all TypeScript with `strict: true`, verifies the
+  distribution's JavaScript syntax, and compares it with a fresh build. It fails
+  if the committed artifact is stale; run `npm run build` to regenerate it.
+- `npm test` builds first, then runs the regression suite in `test/tile.test.ts` against
+  synthetic Home Assistant custom element fixtures (`test/tile-fixture.ts`) in
+  headless Chromium. Tests and build tools run directly on Node.js 24 using
+  native type stripping; `tsc` performs the separate type check.
 - `npm run test:coverage` runs the same suite with Chromium V8 JS coverage
-  enabled and writes `coverage/lcov.info` via `test/coverage.mjs` for
-  SonarQube Cloud.
+  enabled and writes `coverage/lcov.info` via `test/coverage.ts` for
+  SonarQube Cloud, mapped back to the TypeScript sources using source maps.
+- `test/coverage.test.ts` checks source-map coverage for bundles containing
+  multiple TypeScript files and rejects reports without matching browser data.
 
 ## Testing guidelines
 

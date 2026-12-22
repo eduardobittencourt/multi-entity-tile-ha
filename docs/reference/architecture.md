@@ -2,8 +2,17 @@
 
 [Documentation index](../README.md)
 
-`multi-entity-tile.js` is a self-contained browser ES script registering four
-custom elements:
+`src/multi-entity-tile.ts` contains the card implementation, with explicit
+configuration and Home Assistant frontend contracts in `src/types.ts`. The
+project uses strict TypeScript for application code, browser fixtures, regression
+tests, and build/coverage tools. These contracts describe only the frontend
+surface used here; they do not replace runtime validation of saved YAML.
+
+`npm run build` bundles the card with esbuild into the tracked,
+self-contained `multi-entity-tile.js`. Type-only imports disappear from this
+artifact, which has no runtime imports or dependencies and retains the HACS
+filename and resource URL. Source maps are generated locally for coverage and
+are not required by Home Assistant. The card registers five custom elements:
 
 - `multi-entity-tile` (`MultiEntityTile`): public Lovelace card element. Owns
   configuration validation, selective `hass` update filtering, per-control

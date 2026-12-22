@@ -1,4 +1,6 @@
-const featureTypes = {
+import type { FixtureElement } from "./types.ts";
+import type { CardConfig, HomeAssistant, StateObject } from "../src/types.ts";
+const featureTypes: Record<string, string[]> = {
   "button.start": ["button"],
   "sensor.progress": ["bar-gauge"],
   "light.desk": ["toggle", "light-brightness"],
@@ -12,12 +14,13 @@ window.makeHass = ({ language = "en" } = {}) => ({
   states: Object.fromEntries(Object.keys(featureTypes).map((entity_id) =>
     [entity_id, { entity_id, state: entity_id === "lock.desk" ? "locked" : "off" }])),
   user: { id: "user-1" },
-  formatEntityName: ({ entity_id }) => entity_id,
-  localize: (key) => key,
+  formatEntityName: ({ entity_id }: StateObject) => entity_id,
+  localize: (key: string) => key,
 });
 
 customElements.define("hui-card-features-editor", class extends HTMLElement {
-  _supportsFeatureType(type) {
+  declare context: { entity_id: string };
+  _supportsFeatureType(type: string) {
     return featureTypes[this.context.entity_id]?.includes(type) ?? false;
   }
 });
@@ -29,7 +32,7 @@ customElements.define("ha-expansion-panel", class extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: "open" });
     root.innerHTML = '<button type="button"><slot name="header"></slot></button><div hidden><slot></slot></div>';
-    root.querySelector("button").addEventListener("click", () => {
+    root.querySelector<FixtureElement>("button")!.addEventListener("click", () => {
       const expanded = !this.expanded;
       this.dispatchEvent(new CustomEvent("expanded-will-change", { detail: { expanded } }));
       this.expanded = expanded;
@@ -37,16 +40,20 @@ customElements.define("ha-expansion-panel", class extends HTMLElement {
     });
   }
 
-  set expanded(value) {
-    this.shadowRoot.querySelector("div").hidden = !value;
+  set expanded(value: boolean) {
+    this.shadowRoot!.querySelector<FixtureElement>("div")!.hidden = !value;
   }
 
   get expanded() {
-    return !this.shadowRoot.querySelector("div").hidden;
+    return !this.shadowRoot!.querySelector<FixtureElement>("div")!.hidden;
   }
 });
 
 customElements.define("hui-tile-card", class extends HTMLElement {
+  renderRoot: ShadowRoot;
+  hassWrites: number;
+  _config?: CardConfig;
+  _hass: HomeAssistant | undefined;
   constructor() {
     super();
     this.renderRoot = this.attachShadow({ mode: "open" });
@@ -54,9 +61,9 @@ customElements.define("hui-tile-card", class extends HTMLElement {
     this.hassWrites = 0;
   }
 
-  setConfig(config) {
+  setConfig(config: CardConfig) {
     this._config = { icon_tap_action: { action: "toggle" }, ...config };
-    const features = this.renderRoot.querySelector("hui-card-features");
+    const features = this.renderRoot.querySelector<FixtureElement>("hui-card-features")!;
     features.columns = this._featureLayout(config).columns;
     const customFeatures = (config.features ?? []).filter(({ type }) => type.startsWith("custom:"));
     customFeatures.forEach((feature, index) => {
@@ -64,30 +71,30 @@ customElements.define("hui-tile-card", class extends HTMLElement {
       const current = features.children[index];
       // Native feature slots can retain the widget for an unchanged type at the same index.
       if (current?.localName === tag) return;
-      const widget = document.createElement(tag);
+      const widget = document.createElement(tag) as FixtureElement;
       widget.setConfig(feature);
       if (current) current.replaceWith(widget);
       else features.append(widget);
     });
-    while (features.children.length > customFeatures.length) features.lastElementChild.remove();
+    while (features.children.length > customFeatures.length) features.lastElementChild!.remove();
   }
 
   getGridOptions() {
-    const { below, columns } = this._featureLayout(this._config ?? {});
+    const { below, columns } = this._featureLayout(this._config ?? { entity: "" });
     const rows = 1 + Math.ceil(below.length / Math.max(columns, 1));
     return { columns: 6, rows, min_columns: this._config?.features?.length ? 12 : 6, min_rows: rows };
   }
 
-  _featureLayout(config) {
+  _featureLayout(config: CardConfig) {
     const features = config.features ?? [];
     if (config.features_position !== "inline") return { inline: [], below: features, columns: 1 };
     return { inline: features.slice(0, 1), below: features.slice(1), columns: Math.min(2, features.length - 1) };
   }
 
-  set hass(value) {
+  set hass(value: HomeAssistant | undefined) {
     this._hass = value;
     this.hassWrites++;
-    for (const feature of this.renderRoot.querySelector("hui-card-features").children) feature.hass = value;
+    for (const feature of Array.from(this.renderRoot.querySelector<FixtureElement>("hui-card-features")!.children) as FixtureElement[]) feature.hass = value;
     this.willUpdate();
     this.updated();
   }

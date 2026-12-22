@@ -6,9 +6,10 @@ validation commands. Use [docs/README.md](docs/README.md) to find user guides
 and technical references. Use English for public code comments, documentation,
 and review feedback.
 
-- The product is the zero-build Lovelace card module in `multi-entity-tile.js`,
-  distributed directly for Home Assistant and HACS (`category: plugin`). Keep
-  runtime dependencies at zero.
+- The product is authored in `src/multi-entity-tile.ts` and distributed as the
+  generated `multi-entity-tile.js` for Home Assistant and HACS (`category: plugin`).
+  Run `npm run build` after source changes; never edit the generated file. Keep
+  runtime dependencies at zero and TypeScript strict mode enabled.
 - Preserve the native Home Assistant Tile rendering and styling through the
   isolated adapter in `createTileRenderer`. Minimize reliance on internal Tile
   properties and cover adapter contracts with regression tests.
