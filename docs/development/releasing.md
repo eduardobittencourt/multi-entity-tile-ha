@@ -23,7 +23,8 @@ checks.
 The workflow resolves the selected tag to an immutable commit in a read-only
 job and requires it to be an ancestor of the main revision used to dispatch
 the workflow. Another read-only job verifies that the pinned commit already
-passed the required CI checks, including type/build validation, tests, SonarQube,
+passed the required CI checks from their expected apps and main-push workflows,
+including type/build validation, tests, SonarQube,
 and CodeQL. Wait for the main-branch CI run to pass before dispatching a release.
 Release jobs do not execute the selected tag's dependencies or build scripts;
 those run in the regular pull-request and main-branch CI workflows.

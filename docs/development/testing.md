@@ -43,7 +43,8 @@ npm run test:coverage
   multiple TypeScript files and rejects reports without matching browser data.
 
 - `test/release-checks.test.ts` verifies that publication requires successful
-  CI results and rejects missing, pending, failed, skipped, or superseded runs.
+  CI results from the expected apps and main-push workflows, rejects invalid
+  evidence, and ignores unrelated scheduled runs.
 
 - `test/publish-release.test.ts` uses a mock GitHub CLI to verify lightweight
   and annotated tags, tag movement before and during upload, API failures, and

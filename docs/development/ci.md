@@ -23,7 +23,9 @@ action SHAs, Node version, and check names.
   untrusted fork pull requests. The `SonarQube scan` job runs on `main`,
   `workflow_dispatch`, scheduled runs on the default branch, and same-repository
   pull requests only. Scheduled validation includes SonarQube so it cannot
-  replace a successful main-push scan with a skipped check.
+  cause an event-filter skip to replace a successful main-push scan. A failed
+  prerequisite can still skip the scan. Scheduled runs have a separate
+  concurrency group from main pushes.
 - Releases resolve tags only to ancestors of the dispatching main revision.
   A separate read-only job verifies the pinned commit's successful CI checks
   through the GitHub API, without executing code or restoring caches from the
@@ -33,7 +35,13 @@ action SHAs, Node version, and check names.
   merged manually and never trigger releases automatically.
 
 `scripts/verify-release-checks.ts` lists the CI checks required for publication.
-Keep these names aligned with the validation and CodeQL workflows.
+Keep these names aligned with the validation and CodeQL workflows. Evidence
+must come from the pinned GitHub Actions or SonarQube App IDs. Actions checks
+must belong to the latest main-push run of the intended workflow on the exact
+release commit, and that run must have succeeded. Commit statuses and checks
+from other issuers, workflows, events, branches, or commits cannot substitute
+for those results. CodeQL is verified through both main-push analysis jobs;
+its aggregate app check exists only on pull requests.
 
 ## SonarQube Cloud setup
 
