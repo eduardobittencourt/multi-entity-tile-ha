@@ -14,6 +14,9 @@ action SHAs, Node version, and check names.
 
 - All third-party GitHub Actions are pinned to full commit SHAs and restricted
   by the repository's Actions allowlist with SHA pinning enforced.
+- Dependency installation uses `npm ci --ignore-scripts` so package lifecycle
+  scripts do not execute in CI or release jobs. The build uses the locked
+  platform-specific esbuild package directly.
 - Workflows declare `permissions: contents: read` at the top level and pass
   `persist-credentials: false` to `actions/checkout`.
 - `SONAR_TOKEN` is stored as a GitHub repository secret and is never exposed to
