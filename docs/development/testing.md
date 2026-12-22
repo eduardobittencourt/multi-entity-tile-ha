@@ -42,6 +42,9 @@ npm run test:coverage
 - `test/coverage.test.ts` checks source-map coverage for bundles containing
   multiple TypeScript files and rejects reports without matching browser data.
 
+- `test/release-checks.test.ts` verifies that publication requires successful
+  CI results and rejects missing, pending, failed, skipped, or superseded runs.
+
 ## Testing guidelines
 
 - Automated tests must stay deterministic and self-contained using synthetic

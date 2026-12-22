@@ -15,18 +15,23 @@ action SHAs, Node version, and check names.
 - All third-party GitHub Actions are pinned to full commit SHAs and restricted
   by the repository's Actions allowlist with SHA pinning enforced.
 - Dependency installation uses `npm ci --ignore-scripts` so package lifecycle
-  scripts do not execute in CI or release jobs. The build uses the locked
+  scripts do not execute during CI installation. The build uses the locked
   platform-specific esbuild package directly.
 - Workflows declare `permissions: contents: read` at the top level and pass
   `persist-credentials: false` to `actions/checkout`.
 - `SONAR_TOKEN` is stored as a GitHub repository secret and is never exposed to
   untrusted fork pull requests. The `SonarQube scan` job runs on `main`,
   `workflow_dispatch`, and same-repository pull requests only.
-- Release source validation and publication run on separate runners. A read-only
-  resolution job pins the tag commit; the publisher stages its tracked module
-  from a fresh checkout and executes only the main-branch publishing script.
+- Releases resolve tags only to ancestors of the dispatching main revision.
+  A separate read-only job verifies the pinned commit's successful CI checks
+  through the GitHub API, without executing code or restoring caches from the
+  selected tag. The publisher stages its tracked module from a fresh checkout
+  and executes only the main-branch publishing script.
 - Dependabot updates `npm` and `github-actions` weekly; PRs are reviewed and
   merged manually and never trigger releases automatically.
+
+`scripts/verify-release-checks.ts` lists the CI checks required for publication.
+Keep these names aligned with the validation and CodeQL workflows.
 
 ## SonarQube Cloud setup
 

@@ -40,32 +40,46 @@ jobs:
           '
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
-          path: source
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: trusted
           persist-credentials: false
       - name: Pin source commit
         id: source
-        working-directory: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        working-directory: trusted
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          source_sha=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          git merge-base --is-ancestor "$source_sha" HEAD
+          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
 
   validate:
-    name: Validate release source
+    name: Verify source CI
     needs: resolve
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.sha }}
+          ref: ${{ github.sha }}
+          path: trusted
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
-      - name: Install locked build dependencies
-        run: npm ci --ignore-scripts
-      - name: Verify types and distribution artifact
-        run: npm run check
+      - name: Require successful checks for the pinned commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/check-runs?per_page=100" > "$RUNNER_TEMP/check-runs.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/statuses?per_page=100" > "$RUNNER_TEMP/statuses.json"
+          node trusted/scripts/verify-release-checks.ts "$RUNNER_TEMP/check-runs.json" "$RUNNER_TEMP/statuses.json"
 
   publish:
     name: Publish verified distribution
