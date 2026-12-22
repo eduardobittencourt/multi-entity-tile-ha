@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/icon.png" alt="Multi-Entity Tile icon" width="128" height="128">
+</p>
+
 <h1 align="center">Multi-Entity Tile for Home Assistant</h1>
 
 <p align="center">A Lovelace Tile card with independent entity sources for the icon, title, states, and native Tile features, including per-control visibility conditions.</p>
