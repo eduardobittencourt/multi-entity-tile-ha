@@ -20,18 +20,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  package:
-    name: Package before publishing
+  resolve:
+    name: Resolve reviewed tag
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: trusted
-          persist-credentials: false
       - name: Validate release tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
@@ -44,9 +40,69 @@ jobs:
           '
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: trusted
+          persist-credentials: false
+      - name: Pin source commit
+        id: source
+        working-directory: trusted
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          source_sha=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          git merge-base --is-ancestor "$source_sha" HEAD
+          echo "sha=$source_sha" >> "$GITHUB_OUTPUT"
+
+  validate:
+    name: Verify source CI
+    needs: resolve
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Require successful checks for the pinned commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.resolve.outputs.sha }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/check-runs?per_page=100" > "$RUNNER_TEMP/check-runs.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SOURCE_SHA&branch=main&event=push&per_page=100" > "$RUNNER_TEMP/workflows.json"
+          jq -cs --arg sourceSha "$SOURCE_SHA" '{sourceSha: $sourceSha, checkPages: .[0], workflowPages: .[1]}' "$RUNNER_TEMP/check-runs.json" "$RUNNER_TEMP/workflows.json" |
+            node trusted/scripts/verify-release-checks.ts
+
+  publish:
+    name: Publish verified distribution
+    needs: [resolve, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
           path: source
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
       - name: Verify package version and stage release asset
         working-directory: source
         env:
@@ -66,4 +122,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.tag }}
           RELEASE_PRERELEASE: ${{ inputs.prerelease }}
+          RELEASE_SHA: ${{ needs.resolve.outputs.sha }}
         run: bash trusted/scripts/publish_release.sh "$RUNNER_TEMP/multi-entity-tile.js"

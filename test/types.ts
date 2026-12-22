@@ -1,0 +1,36 @@
+import type { CardConfig, HAElement, HomeAssistant, FeatureLayout, FormSchema } from "../src/types.ts";
+
+/** Synthetic component surface inspected by the browser regression suite. */
+export interface FixtureSchema extends FormSchema {
+  schema: FixtureSchema[];
+  selector: Record<string, unknown> & {
+    select: { options: { label: string; disabled?: boolean }[] };
+    ui_action: { default_action: string };
+  };
+}
+export interface FixtureElement extends HAElement {
+  schema: FixtureSchema[];
+  shadowRoot: ShadowRoot;
+  _config: CardConfig;
+  renderRoot: ShadowRoot;
+  hassWrites: number;
+  preview: boolean;
+  _featureLayout(config: CardConfig): FeatureLayout;
+  willUpdate(): void;
+  updated(): void;
+  _conditionsVisible(): boolean;
+  _conditionContext: { entity_id?: string };
+  setupConditionalListeners(): void;
+}
+export interface FixtureConstructor extends CustomElementConstructor {
+  new(): FixtureElement;
+  getConfigElement(): Promise<FixtureElement>;
+  getStubConfig(hass: HomeAssistant, entities?: string[], fallback?: string[]): CardConfig;
+}
+export type BrowserCoverageEntry = Awaited<ReturnType<import("playwright").Page["coverage"]["stopJSCoverage"]>>[number];
+
+declare global {
+  interface Window {
+    makeHass(options?: { language?: string }): HomeAssistant;
+  }
+}

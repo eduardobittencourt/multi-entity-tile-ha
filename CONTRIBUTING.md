@@ -24,13 +24,15 @@ live-dashboard observations separate from automated test results.
 Preserve backward compatibility for saved card configurations (including legacy
 controls and per-control visibility conditions). Cover behavior changes, editor
 validation, and update filtering with meaningful regression tests. Keep the
-runtime module self-contained with zero runtime dependencies and no build step.
+runtime module self-contained with zero runtime dependencies. Author changes in
+TypeScript under `src/`, keep strict type checking enabled, and run
+`npm run build` to update the tracked JavaScript distribution artifact.
 Preserve license notices.
 
 ## Documentation
 
 Write public documentation and code comments in English. UI localization uses
-English as the primary language with `pt-BR` localized in `multi-entity-tile.js`.
+English as the primary language with `pt-BR` localized in `src/multi-entity-tile.ts`.
 Use [docs/README.md](docs/README.md) to choose a location: `guides/` for usage,
 `reference/` for current architecture and security, `development/` for testing,
 CI, and releases. Update incoming links when moving a guide.

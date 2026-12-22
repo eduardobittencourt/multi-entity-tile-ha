@@ -8,7 +8,9 @@ checks.
 
 ## Publishing a release
 
-1. Update `version` in `package.json`, `CHANGELOG.md`, and (if minimum HA
+1. Run `npm ci`, `npm run build`, `npm run check`, and `npm test`. Commit
+   the generated `multi-entity-tile.js` together with its TypeScript sources.
+   Update `version` in `package.json`, `CHANGELOG.md`, and (if minimum HA
    support changed) `hacs.json` and `README.md`.
 2. Merge the release preparation pull request to `main` after all required
    checks pass.
@@ -18,10 +20,30 @@ checks.
    from `main` in GitHub Actions, entering the tag and whether it is a
    prerelease.
 
-The workflow checks that the tag matches `package.json`, runs a syntax check,
-creates a draft GitHub release, attaches `multi-entity-tile.js` as a release
-asset, and publishes only after the upload succeeds. Existing published releases
-are never overwritten.
+The workflow resolves the selected tag to an immutable commit in a read-only
+job and requires it to be an ancestor of the main revision used to dispatch
+the workflow. Another read-only job verifies that the pinned commit already
+passed the required CI checks from their expected apps and main-push workflows,
+including type/build validation, tests, SonarQube,
+and CodeQL. Wait for the main-branch CI run to pass before dispatching a release.
+Release jobs do not execute the selected tag's dependencies or build scripts;
+those run in the regular pull-request and main-branch CI workflows.
+
+Publication runs on a fresh runner with write permission. It checks out the
+same pinned commit, verifies the version and JavaScript syntax without executing
+its build tools, and stages the tracked `multi-entity-tile.js` directly from
+that clean checkout. The publishing script comes from the main-branch commit
+that started the workflow. No workspace or generated build artifact is passed
+from validation to publication.
+
+The publisher resolves lightweight and annotated tags again before draft
+creation and after upload, immediately before publication. If the tag no longer
+points to the verified commit, publication stops; a draft created before a tag
+change remains unpublished and must be reconciled before retrying.
+
+The publisher creates a draft GitHub release, attaches the staged module, and
+publishes only after the upload succeeds. Existing published releases are never
+overwritten.
 
 ## HACS release asset and download count
 

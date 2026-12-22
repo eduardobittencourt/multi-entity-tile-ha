@@ -18,7 +18,7 @@ reviews:
     drafts: false
     ignore_usernames: []
   path_instructions:
-    - path: "multi-entity-tile.js"
+    - path: "src/**"
       instructions: "Follow AGENTS.md. Prioritize HA Tile adapter compatibility, saved-config backward compatibility, hass update filtering, DOM safety (no unsafe HTML injection), and English/pt-BR localization parity."
     - path: "test/**"
       instructions: "Require meaningful regression coverage for changed behavior using synthetic HA fixtures. Do not weaken assertions to make CI pass."

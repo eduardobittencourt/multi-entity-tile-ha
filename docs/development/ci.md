@@ -3,8 +3,8 @@
 [Documentation index](../README.md)
 
 `.github/workflows/validate.yml` defines HACS plugin validation (`HACS`),
-Playwright regression tests with LCOV coverage (`Tests`), and SonarQube Cloud
-analysis (`SonarQube scan`). `.github/workflows/codeql.yml` analyzes JavaScript
+strict TypeScript and generated-artifact checks, Playwright regression tests with LCOV coverage (`Tests`), and SonarQube Cloud
+analysis (`SonarQube scan`). `.github/workflows/codeql.yml` analyzes JavaScript/TypeScript
 and GitHub Actions with `security-extended` queries.
 
 Use the workflow files and `package.json` as the authoritative source for pinned
@@ -14,13 +14,34 @@ action SHAs, Node version, and check names.
 
 - All third-party GitHub Actions are pinned to full commit SHAs and restricted
   by the repository's Actions allowlist with SHA pinning enforced.
+- Dependency installation uses `npm ci --ignore-scripts` so package lifecycle
+  scripts do not execute during CI installation. The build uses the locked
+  platform-specific esbuild package directly.
 - Workflows declare `permissions: contents: read` at the top level and pass
   `persist-credentials: false` to `actions/checkout`.
 - `SONAR_TOKEN` is stored as a GitHub repository secret and is never exposed to
   untrusted fork pull requests. The `SonarQube scan` job runs on `main`,
-  `workflow_dispatch`, and same-repository pull requests only.
+  `workflow_dispatch`, scheduled runs on the default branch, and same-repository
+  pull requests only. Scheduled validation includes SonarQube so it cannot
+  cause an event-filter skip to replace a successful main-push scan. A failed
+  prerequisite can still skip the scan. Scheduled runs have a separate
+  concurrency group from main pushes.
+- Releases resolve tags only to ancestors of the dispatching main revision.
+  A separate read-only job verifies the pinned commit's successful CI checks
+  through the GitHub API, without executing code or restoring caches from the
+  selected tag. The publisher stages its tracked module from a fresh checkout
+  and executes only the main-branch publishing script.
 - Dependabot updates `npm` and `github-actions` weekly; PRs are reviewed and
   merged manually and never trigger releases automatically.
+
+`scripts/verify-release-checks.ts` lists the CI checks required for publication.
+Keep these names aligned with the validation and CodeQL workflows. Evidence
+must come from the pinned GitHub Actions or SonarQube App IDs. Actions checks
+must belong to the latest main-push run of the intended workflow on the exact
+release commit, and that run must have succeeded. Commit statuses and checks
+from other issuers, workflows, events, branches, or commits cannot substitute
+for those results. CodeQL is verified through both main-push analysis jobs;
+its aggregate app check exists only on pull requests.
 
 ## SonarQube Cloud setup
 
@@ -40,3 +61,7 @@ Analysis settings live in `sonar-project.properties`; review settings live in
 CI supplies `package.json`'s `version`, full Git history (`fetch-depth: 0`),
 and `coverage/lcov.info` produced by `npm run test:coverage`. The scanner uses
 `-Dsonar.qualitygate.wait=true` so rejected quality gates fail the job.
+
+Static analysis targets `src/` and the TypeScript build tools. The generated
+root JavaScript is excluded to avoid duplicate findings. Browser coverage maps
+the distributed bundle back to TypeScript before the SonarQube scan.

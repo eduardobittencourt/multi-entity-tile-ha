@@ -24,7 +24,7 @@
 - Visual editor with entity pickers, native feature configuration, drag-and-drop
   and keyboard reordering, and English (`en`) / Brazilian Portuguese (`pt-BR`)
   localization.
-- Zero runtime dependencies and no build step: a single JavaScript module with
+- Zero runtime dependencies: install a single prebuilt JavaScript module with
   selective `hass` update filtering.
 
 ![Anatomy of a Multi-Entity Tile in Home Assistant, showing the separate sources for the icon, title, state line, and controls](docs/assets/multi-entity-tile-anatomy.png)
