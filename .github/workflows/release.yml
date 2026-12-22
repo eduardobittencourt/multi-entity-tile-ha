@@ -79,7 +79,8 @@ jobs:
         run: |
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/check-runs?per_page=100" > "$RUNNER_TEMP/check-runs.json"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$SOURCE_SHA/statuses?per_page=100" > "$RUNNER_TEMP/statuses.json"
-          node trusted/scripts/verify-release-checks.ts "$RUNNER_TEMP/check-runs.json" "$RUNNER_TEMP/statuses.json"
+          jq -cs '{checkPages: .[0], statusPages: .[1]}' "$RUNNER_TEMP/check-runs.json" "$RUNNER_TEMP/statuses.json" |
+            node trusted/scripts/verify-release-checks.ts
 
   publish:
     name: Publish verified distribution

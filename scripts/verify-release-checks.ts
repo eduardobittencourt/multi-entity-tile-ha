@@ -25,8 +25,10 @@ export function verifyReleaseChecks(runs: CheckRun[], statuses: CommitStatus[]) 
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const checkPages: { check_runs: CheckRun[] }[] = JSON.parse(readFileSync(process.argv[2], "utf8"));
-  const statusPages: CommitStatus[][] = JSON.parse(readFileSync(process.argv[3], "utf8"));
+  const { checkPages, statusPages }: {
+    checkPages: { check_runs: CheckRun[] }[];
+    statusPages: CommitStatus[][];
+  } = JSON.parse(readFileSync(0, "utf8"));
   verifyReleaseChecks(checkPages.flatMap((page) => page.check_runs), statusPages.flat());
   console.log("All required CI checks passed for the pinned release commit.");
 }

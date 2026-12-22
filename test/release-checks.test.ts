@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { verifyReleaseChecks } from "../scripts/verify-release-checks.ts";
 
@@ -32,4 +34,18 @@ test("release verification uses the latest result and does not reuse older succe
   assert.throws(() => verifyReleaseChecks(otherRuns, [
     ...statuses, { id: 201, context: "Tests", state: "pending" },
   ]), /Tests/);
+});
+
+test("release CLI reads paginated API data from standard input and fails closed", () => {
+  const script = fileURLToPath(new URL("../scripts/verify-release-checks.ts", import.meta.url));
+  const runs = passing();
+  const valid = { checkPages: [{ check_runs: runs.slice(0, 3) }, { check_runs: runs.slice(3) }], statusPages: [[]] };
+  const result = spawnSync(process.execPath, [script], { input: JSON.stringify(valid), encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /All required CI checks passed/);
+
+  for (const input of ["invalid JSON", JSON.stringify({ checkPages: [], statusPages: [] })]) {
+    const rejected = spawnSync(process.execPath, [script], { input, encoding: "utf8" });
+    assert.notEqual(rejected.status, 0);
+  }
 });
