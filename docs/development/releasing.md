@@ -20,11 +20,20 @@ checks.
    from `main` in GitHub Actions, entering the tag and whether it is a
    prerelease.
 
-The workflow checks that the tag matches `package.json`, installs locked development
-dependencies and runs the type, syntax, and generated-artifact checks,
-creates a draft GitHub release, attaches `multi-entity-tile.js` as a release
-asset, and publishes only after the upload succeeds. Existing published releases
-are never overwritten.
+The workflow resolves the selected tag to an immutable commit in a read-only
+job. Another read-only job installs locked development dependencies and runs
+the type, syntax, and generated-artifact checks for that commit.
+
+Publication runs on a fresh runner with write permission. It checks out the
+same pinned commit, verifies the version and JavaScript syntax without executing
+its build tools, and stages the tracked `multi-entity-tile.js` directly from
+that clean checkout. The publishing script comes from the main-branch commit
+that started the workflow. No workspace or generated build artifact is passed
+from validation to publication.
+
+The publisher creates a draft GitHub release, attaches the staged module, and
+publishes only after the upload succeeds. Existing published releases are never
+overwritten.
 
 ## HACS release asset and download count
 

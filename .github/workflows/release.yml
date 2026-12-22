@@ -20,18 +20,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  package:
-    name: Package before publishing
+  resolve:
+    name: Resolve reviewed tag
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: write
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: trusted
-          persist-credentials: false
       - name: Validate release tag
         env:
           RELEASE_TAG: ${{ inputs.tag }}
@@ -47,17 +43,51 @@ jobs:
           ref: refs/tags/${{ inputs.tag }}
           path: source
           persist-credentials: false
+      - name: Pin source commit
+        id: source
+        working-directory: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  validate:
+    name: Validate release source
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
-          cache-dependency-path: source/package-lock.json
       - name: Install locked build dependencies
-        working-directory: source
         run: npm ci --ignore-scripts
       - name: Verify types and distribution artifact
-        working-directory: source
         run: npm run check
+
+  publish:
+    name: Publish verified distribution
+    needs: [resolve, validate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
       - name: Verify package version and stage release asset
         working-directory: source
         env:

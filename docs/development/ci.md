@@ -22,6 +22,9 @@ action SHAs, Node version, and check names.
 - `SONAR_TOKEN` is stored as a GitHub repository secret and is never exposed to
   untrusted fork pull requests. The `SonarQube scan` job runs on `main`,
   `workflow_dispatch`, and same-repository pull requests only.
+- Release source validation and publication run on separate runners. A read-only
+  resolution job pins the tag commit; the publisher stages its tracked module
+  from a fresh checkout and executes only the main-branch publishing script.
 - Dependabot updates `npm` and `github-actions` weekly; PRs are reviewed and
   merged manually and never trigger releases automatically.
 

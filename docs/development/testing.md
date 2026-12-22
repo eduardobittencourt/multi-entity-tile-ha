@@ -29,7 +29,9 @@ npm run test:coverage
   Commit the generated root JavaScript file alongside source changes.
 - `npm run check` checks all TypeScript with `strict: true`, verifies the
   distribution's JavaScript syntax, and compares it with a fresh build. It fails
-  if the committed artifact is stale; run `npm run build` to regenerate it.
+  if the working-tree artifact is stale; run `npm run build` to regenerate it.
+  It does not inspect the Git index or commit: stage the regenerated bundle
+  together with the TypeScript changes before committing.
 - `npm test` builds first, then runs the regression suite in `test/tile.test.ts` against
   synthetic Home Assistant custom element fixtures (`test/tile-fixture.ts`) in
   headless Chromium. Tests and build tools run directly on Node.js 24 using
