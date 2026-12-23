@@ -1,0 +1,85 @@
+import type { CardConfig } from "./types.ts";
+import { resolveLanguage, getStrings } from "./localization.ts";
+
+export const isEntityId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
+export const pressServices: Record<string, string> = {
+  button: "press",
+  input_button: "press",
+  scene: "turn_on",
+  script: "turn_on",
+};
+const validControlTypes = new Set(["native", "button", "toggle", "more-info", "action"]);
+export const nativeFeatureType = /^[a-z][a-z0-9-]*$/;
+
+export function validateState(state: CardConfig, lang = resolveLanguage()) {
+  if (!isEntityId(state?.entity)) {
+    throw new Error(getStrings(lang).errors.missing_state_entity);
+  }
+}
+
+export function validateConfig(value: unknown, lang = resolveLanguage()): asserts value is CardConfig {
+  const config = value as CardConfig;
+  const { errors } = getStrings(lang);
+  if (!config || typeof config !== "object" || Array.isArray(config)) {
+    throw new Error(errors.invalid_config);
+  }
+  for (const key of ["entity", "icon_entity", "title_entity", "more_info_entity"]) {
+    if ((key === "entity" || (config[key] != null && config[key] !== "")) && !isEntityId(config[key])) {
+      throw new Error(errors.invalid_entity(key));
+    }
+  }
+  for (const key of ["states", "controls"]) {
+    if (config[key] === undefined) continue;
+    if (!Array.isArray(config[key]) || config[key].some((item) => !isEntityId(item?.entity))) {
+      throw new Error(errors.invalid_list_entity(key));
+    }
+  }
+  if (config.features != null && (!Array.isArray(config.features) ||
+      config.features.some((feature) => typeof feature?.type !== "string" || !feature.type.trim()))) {
+    throw new Error(errors.invalid_features);
+  }
+  for (const control of config.controls ?? []) validateControl(control, lang);
+}
+
+export function validateControl(control: CardConfig, lang = resolveLanguage()) {
+  const { errors } = getStrings(lang);
+  const kind = control.type || "button";
+  if (!validControlTypes.has(kind)) {
+    throw new Error(errors.invalid_control_type(kind));
+  }
+  if (!isEntityId(control.entity)) {
+    throw new Error(errors.missing_control_entity);
+  }
+  if (kind === "native" && (!Array.isArray(control.features) || !control.features.length ||
+      control.features.some((feature) => typeof feature?.type !== "string" || !nativeFeatureType.test(feature.type)))) {
+    throw new Error(errors.missing_native_feature);
+  }
+  if (kind === "button" && !Object.hasOwn(pressServices, control.entity.split(".")[0])) {
+    throw new Error(errors.invalid_button_entity(control.entity));
+  }
+  if (kind === "action" && !isEntityId(control.perform_action)) {
+    throw new Error(errors.invalid_action);
+  }
+  if (control.data !== undefined && (!control.data || typeof control.data !== "object" || Array.isArray(control.data))) {
+    throw new Error(errors.invalid_control_data(control.entity));
+  }
+  if (control.visibility !== undefined && (!Array.isArray(control.visibility) ||
+      control.visibility.some((item) => !item || typeof item !== "object" || Array.isArray(item)))) {
+    throw new Error(errors.invalid_visibility(control.entity));
+  }
+}
+
+export function sameConfig(previous: unknown, next: unknown): boolean {
+  if (previous === next) return true;
+  if (!previous || !next || typeof previous !== "object" || typeof next !== "object" ||
+      Array.isArray(previous) !== Array.isArray(next)) return false;
+  if (Array.isArray(previous) && previous.length !== (next as unknown[]).length) return false;
+  const keys = Object.keys(previous).filter((key) => (previous as Record<string, unknown>)[key] !== undefined);
+  return keys.length === Object.keys(next).filter((key) => (next as Record<string, unknown>)[key] !== undefined).length &&
+    keys.every((key) => Object.hasOwn(next, key) && sameConfig((previous as Record<string, unknown>)[key], (next as Record<string, unknown>)[key]));
+}
+
+export function featurePosition(config?: CardConfig) {
+  return config?.vertical ? "bottom" :
+    config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
+}

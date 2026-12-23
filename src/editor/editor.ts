@@ -1,0 +1,667 @@
+import type { CardConfig, HomeAssistant, FeatureConfig, HAElement, EditorEntry } from "../types.ts";
+import {
+  isEntityId, nativeFeatureType, validateState, validateConfig, validateControl, sameConfig,
+  featurePosition,
+} from "../config.ts";
+import {
+  layoutSelector, contentLayout, contentFormData, interactionKeys, interactionsFormData,
+  contentSchema, interactionsSchema, stateSchema, controlSchema,
+} from "./schema.ts";
+import { requiredElement, createEditorTemplates } from "./templates.ts";
+import {
+  resolveLanguage, getStrings, localizeHa, layoutLabels, haHelperKeys, localizedFieldLabel,
+  localizedVisibilityLabel,
+} from "../localization.ts";
+
+let visibilityEditorLoader: Promise<boolean> | undefined;
+
+function loadVisibilityEditor() {
+  if (customElements.get("hui-card-visibility-editor")) return Promise.resolve(true);
+  if (!visibilityEditorLoader) {
+    visibilityEditorLoader = (async () => {
+      if (typeof window.loadCardHelpers !== "function") return false;
+      const helpers = await window.loadCardHelpers();
+      helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
+      await customElements.whenDefined("hui-conditional-card");
+      const Conditional = customElements.get("hui-conditional-card") as (CustomElementConstructor & { getConfigElement?(): Promise<HTMLElement> }) | undefined;
+      if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
+      return Boolean(customElements.get("hui-card-visibility-editor"));
+    })().catch(() => {
+      visibilityEditorLoader = undefined;
+      return false;
+    });
+  }
+  return visibilityEditorLoader;
+}
+
+function validateFeatureSupport(picker: HAElement, control: CardConfig, lang = resolveLanguage()) {
+  const { errors } = getStrings(lang);
+  if (!picker.hass?.states[control.entity] || typeof picker._supportsFeatureType !== "function") {
+    throw new Error(errors.feature_support_unavailable);
+  }
+  const unsupported = control.features!.filter(({ type }) => !picker._supportsFeatureType(type));
+  if (unsupported.length) {
+    throw new Error(errors.unsupported_features(unsupported.map(({ type }) => type).join(", ")));
+  }
+}
+
+function entityMetaChanged(entityId: string, previous: HomeAssistant | undefined, hass: HomeAssistant | undefined) {
+  return previous?.states[entityId] !== hass?.states[entityId] ||
+    previous?.entities?.[entityId] !== hass?.entities?.[entityId];
+}
+
+function moveListEntry(entries: EditorEntry[], from: number, to: number) {
+  const entry = entries[from];
+  const target = entries[to];
+  if (!entry || !target || from === to) return false;
+  entries.splice(from, 1);
+  entries.splice(to, 0, entry);
+  if (to < from) target.row.before(entry.row);
+  else target.row.after(entry.row);
+  return true;
+}
+
+let editorTemplates: ReturnType<typeof createEditorTemplates> | undefined;
+
+export class MultiEntityTileEditor extends HTMLElement {
+  get #templates() {
+    editorTemplates ??= createEditorTemplates();
+    return editorTemplates;
+  }
+
+  #hass: HomeAssistant | undefined;
+  #lang = resolveLanguage();
+  #config!: CardConfig;
+  #mainView: HAElement;
+  #subView: HAElement;
+  #backButton: HAElement;
+  #subTitle: HAElement;
+  #subBody: HAElement;
+  #statesPanel: HAElement;
+  #controlsPanel: HAElement;
+  #form: HAElement;
+  #interactionsForm: HAElement;
+  #featuresForm: HAElement;
+  #hint: HAElement;
+  #stateList: HAElement;
+  #stateEntries: EditorEntry[] = [];
+  #list: HAElement;
+  #entries: EditorEntry[] = [];
+  #editing: { scope: "state" | "control"; entry: EditorEntry } | null = null;
+
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.append(document.importNode(this.#templates.editorTemplate.content, true));
+    this.#mainView = requiredElement(root, ".main-view");
+    this.#subView = requiredElement(root, ".sub-view");
+    this.#backButton = requiredElement(root, ".back-button");
+    this.#subTitle = requiredElement(root, ".sub-title");
+    this.#subBody = requiredElement(root, ".sub-body");
+    this.#statesPanel = requiredElement(root, ".states-panel");
+    this.#controlsPanel = requiredElement(root, ".controls-panel");
+    this.#form = requiredElement(root, ".content");
+    this.#interactionsForm = requiredElement(root, ".interactions");
+    this.#featuresForm = requiredElement(root, ".features-form");
+    this.#hint = requiredElement(root, ".config-hint");
+    this.#form.schema = [];
+    this.#interactionsForm.schema = [];
+    this.#featuresForm.schema = [];
+    this.#stateList = requiredElement(root, ".state-entries");
+    this.#list = requiredElement(root, ".entries");
+    requiredElement(root, ".states-sortable").addEventListener("item-moved", (event) => {
+      event.stopPropagation();
+      const { oldIndex, newIndex } = event.detail;
+      // The HA component restores the initial DOM order at the end of the drag.
+      queueMicrotask(() => this.#moveState(oldIndex, newIndex));
+    });
+    requiredElement(root, ".controls-sortable").addEventListener("item-moved", (event) => {
+      event.stopPropagation();
+      const { oldIndex, newIndex } = event.detail;
+      queueMicrotask(() => this.#moveControl(oldIndex, newIndex));
+    });
+    const computeLabel = ({ name }: { name: string }) => localizedFieldLabel(name, this.#hass, this.#lang);
+    const computeHelper = ({ name }: { name: string }) =>
+      Object.hasOwn(haHelperKeys, name) ? localizeHa(this.#hass, haHelperKeys[name], undefined) : undefined;
+    this.#form.computeLabel = computeLabel;
+    this.#form.computeHelper = computeHelper;
+    this.#form.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      if (!this.#config) return;
+      const { content_layout: layout, ...config } = event.detail.value;
+      if ((layout === "horizontal" || layout === "vertical") && layout !== contentLayout(config)) {
+        config.vertical = layout === "vertical";
+      }
+      if (!Object.hasOwn(config, "states")) config.states = this.#config.states;
+      for (const key of interactionKeys) {
+        if (this.#config[key] === undefined) delete config[key];
+        else config[key] = this.#config[key];
+      }
+      config.controls = this.#config.controls;
+      config.features_position = this.#config.features_position;
+      this.#publish(config);
+    });
+    this.#interactionsForm.computeLabel = computeLabel;
+    this.#interactionsForm.computeHelper = computeHelper;
+    this.#interactionsForm.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      if (!this.#config) return;
+      const next = { ...this.#config };
+      for (const key of interactionKeys) {
+        const value = event.detail.value?.[key];
+        if (value === undefined || value === "") delete next[key];
+        else next[key] = value;
+      }
+      this.#publish(next, { preserveFormDraft: !this.#hint.hidden });
+    });
+    this.#featuresForm.computeLabel = ({ name }) =>
+      name === "features_position" ? localizedFieldLabel(name, this.#hass, this.#lang) : undefined;
+    this.#featuresForm.computeHelper = ({ name }) =>
+      name === "features_position" && this.#config?.vertical
+        ? localizeHa(this.#hass, "ui.panel.lovelace.editor.card.tile.features_position_helper_vertical",
+          layoutLabels.verticalHint[this.#lang])
+        : undefined;
+    this.#featuresForm.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      if (!this.#config || this.#config.vertical) return;
+      const nextPosition = event.detail.value?.features_position;
+      if (nextPosition !== "bottom" && nextPosition !== "inline") return;
+      if (nextPosition === featurePosition(this.#config)) return;
+      this.#publish({ ...this.#config, features_position: nextPosition }, { preserveFormDraft: !this.#hint.hidden });
+    });
+    requiredElement(root, ".add-state").addEventListener("click", () => {
+      if (!this.#config) return;
+      const entry = this.#appendState({ entity: this.#config.entity }, true);
+      this.#publishStates();
+      this.#openEntry("state", entry);
+    });
+    requiredElement(root, ".add-control").addEventListener("click", () => {
+      if (!this.#config) return;
+      const entry = this.#appendControl({ type: "native", entity: this.#config.entity }, false);
+      this.#syncFeaturesForm();
+      this.#openEntry("control", entry);
+    });
+    this.#backButton.addEventListener("click", () => this.#closeEntry({ restoreFocus: true }));
+    this.#applyLanguage();
+  }
+
+  #applyLanguage() {
+    const { ui } = getStrings(this.#lang);
+    const root = this.shadowRoot!;
+    this.#statesPanel.setAttribute("aria-label", ui.states_heading);
+    requiredElement(root, ".states-heading").textContent = ui.states_heading;
+    requiredElement(root, ".add-state-label").textContent = ui.add_state;
+    this.#controlsPanel.setAttribute("aria-label", ui.controls_heading);
+    requiredElement(root, ".controls-heading").textContent = ui.controls_heading;
+    requiredElement(root, ".add-control-label").textContent = ui.add_control;
+    this.#backButton.label = localizeHa(this.#hass, "ui.common.back", ui.back)!;
+    if (this.#config) {
+      this.#form.schema = contentSchema(this.#config, this.#hass, this.#lang);
+      this.#interactionsForm.schema = interactionsSchema(this.#config, this.#hass, this.#lang);
+    }
+    this.#syncStatesPanel();
+    this.#syncFeaturesForm();
+    for (const entry of this.#stateEntries) {
+      this.#localizeRowChrome(entry, "state");
+      entry.form.schema = stateSchema();
+      this.#describeState(entry, entry.form.data);
+    }
+    for (const entry of this.#entries) {
+      this.#localizeRowChrome(entry, "control");
+      entry.form.schema = controlSchema(entry.kind, this.#hass?.services, this.#lang);
+      if (entry.featureEditor) entry.featureEditor.label = ui.tile_features;
+      this.#describe(entry, entry.form.data);
+    }
+  }
+
+  #localizeRowChrome(entry: EditorEntry, scope: "state" | "control") {
+    const { ui } = getStrings(this.#lang);
+    const handle = requiredElement(entry.row, ".handle");
+    handle.setAttribute("aria-label", scope === "state" ? ui.reorder_state : ui.reorder_control);
+    handle.title = ui.reorder_control_title;
+    requiredElement(entry.row, '[data-action="edit"]').label = scope === "state" ? ui.edit_state : ui.edit_control;
+    requiredElement(entry.row, '[data-action="remove"]').label = localizeHa(this.#hass, "ui.common.remove", ui.remove)!;
+  }
+
+  #syncStatesPanel() {
+    this.#statesPanel.hidden = Boolean(this.#config?.hide_state);
+  }
+
+  #syncFeaturesForm() {
+    const hasItems = this.#entries.length > 0 ||
+      (this.#config?.features?.length ?? 0) > 0 ||
+      Boolean(this.#config?.features_position);
+    this.#featuresForm.hidden = !hasItems;
+    if (!this.#config) return;
+    const disabledOption = this.#config.vertical ? "inline" : undefined;
+    this.#featuresForm.schema = [layoutSelector("features_position", this.#lang, disabledOption, this.#hass)];
+    this.#featuresForm.data = { entity: this.#config.entity, features_position: featurePosition(this.#config) };
+  }
+
+  #openEntry(scope: "state" | "control", entry: EditorEntry) {
+    this.#editing = { scope, entry };
+    this.#subBody.replaceChildren(entry.detail);
+    this.#mainView.hidden = true;
+    this.#subView.hidden = false;
+    if (scope === "state") this.#describeState(entry, entry.form.data);
+    else this.#describe(entry, entry.form.data);
+    this.#backButton.focus();
+  }
+
+  #closeEntry({ restoreFocus = false } = {}) {
+    const previous = this.#editing;
+    this.#editing = null;
+    this.#subView.hidden = true;
+    this.#subBody.replaceChildren();
+    this.#mainView.hidden = false;
+    if (!previous) return;
+    const isState = previous.scope === "state";
+    const panel = isState ? this.#statesPanel : this.#controlsPanel;
+    const list = isState ? this.#stateEntries : this.#entries;
+    panel.expanded = true;
+    if (restoreFocus && list.includes(previous.entry)) {
+      requiredElement(previous.entry.row, '[data-action="edit"]').focus();
+    }
+  }
+
+  setConfig(config: unknown) {
+    if (this.#config && sameConfig(config, this.#config)) return;
+    validateConfig(config, this.#lang);
+    const keepStates = sameConfig(config.states, this.#config?.states);
+    const keepEntries = sameConfig(config.controls, this.#config?.controls);
+    this.#config = structuredClone(config);
+    this.#form.schema = contentSchema(config, this.#hass, this.#lang);
+    this.#form.data = contentFormData(config);
+    this.#interactionsForm.schema = interactionsSchema(config, this.#hass, this.#lang);
+    this.#interactionsForm.data = interactionsFormData(config);
+    this.#hint.hidden = true;
+    if (!keepStates) {
+      if (this.#editing?.scope === "state") this.#closeEntry();
+      this.#stateList.replaceChildren();
+      this.#stateEntries = [];
+      for (const state of config.states ?? []) this.#appendState(state, true);
+    }
+    if (!keepEntries) {
+      if (this.#editing?.scope === "control") this.#closeEntry();
+      this.#list.replaceChildren();
+      this.#entries = [];
+      for (const control of config.controls ?? []) this.#appendControl(control, true);
+    }
+    this.#syncStatesPanel();
+    this.#syncFeaturesForm();
+  }
+
+  set hass(hass: HomeAssistant | undefined) {
+    const previous = this.#hass;
+    this.#hass = hass;
+    const nextLang = resolveLanguage(hass);
+    const langChanged = nextLang !== this.#lang;
+    const localizeChanged = previous?.localize !== hass?.localize;
+    const servicesChanged = previous?.services !== hass?.services;
+    this.#lang = nextLang;
+    this.#form.hass = hass;
+    this.#interactionsForm.hass = hass;
+    this.#featuresForm.hass = hass;
+    const refreshed = langChanged || localizeChanged;
+    if (refreshed) this.#applyLanguage();
+    else if (servicesChanged && this.#config) {
+      this.#interactionsForm.schema = interactionsSchema(this.#config, this.#hass, this.#lang);
+    }
+    this.#syncStatesHass(previous, hass, refreshed);
+    this.#syncControlsHass(previous, hass, refreshed, servicesChanged);
+  }
+
+  #syncStatesHass(previous: HomeAssistant | undefined, hass: HomeAssistant | undefined, refreshed: boolean) {
+    for (const entry of this.#stateEntries) {
+      entry.form.hass = hass;
+      if (!refreshed && entityMetaChanged(entry.form.data.entity, previous, hass)) {
+        this.#describeState(entry, entry.form.data);
+      }
+    }
+  }
+
+  #syncControlsHass(previous: HomeAssistant | undefined, hass: HomeAssistant | undefined, refreshed: boolean, servicesChanged: boolean) {
+    for (const entry of this.#entries) {
+      entry.form.hass = hass;
+      if (entry.featureEditor) entry.featureEditor.hass = hass;
+      if (entry.visibilityEditor) entry.visibilityEditor.hass = hass;
+      if (!refreshed && entry.kind === "toggle" && servicesChanged) {
+        entry.form.schema = controlSchema(entry.kind, hass?.services, this.#lang);
+      }
+      if (!refreshed && entityMetaChanged(entry.form.data.entity, previous, hass)) {
+        this.#describe(entry, entry.form.data);
+      }
+    }
+  }
+
+  #bindRowActions(scope: "state" | "control", entry: EditorEntry, { entries, list, move, onRemove }: { entries: EditorEntry[]; list: HAElement; move(from: number, to: number): void; onRemove(): void }) {
+    const { row } = entry;
+    this.#localizeRowChrome(entry, scope);
+    const handle = requiredElement(row, ".handle");
+    handle.addEventListener("click", (event) => event.preventDefault());
+    handle.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+      event.preventDefault();
+      const index = entries.indexOf(entry);
+      move(index, index + (event.key === "ArrowUp" ? -1 : 1));
+      handle.focus();
+    });
+    requiredElement(row, '[data-action="edit"]').addEventListener("click", () => this.#openEntry(scope, entry));
+    requiredElement(row, '[data-action="remove"]').addEventListener("click", () => {
+      row.remove();
+      entries.splice(entries.indexOf(entry), 1);
+      if (this.#editing?.entry === entry) this.#closeEntry();
+      onRemove();
+    });
+    entries.push(entry);
+    list.append(row);
+  }
+
+  #appendState(config: CardConfig, committed: boolean) {
+    const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
+    const detail = document.importNode(this.#templates.stateDetailTemplate.content.firstElementChild!, true) as HAElement;
+    const form = requiredElement(detail, "ha-form");
+    const entry: EditorEntry = { row, detail, form, committed: committed ? { ...config } : undefined };
+    form.hass = this.#hass;
+    form.schema = stateSchema();
+    form.data = { ...config };
+    form.computeLabel = ({ name }) => {
+      if (name === "entity") return localizedFieldLabel("state_entity", this.#hass, this.#lang);
+      if (name === "attribute") return localizedFieldLabel("state_attribute", this.#hass, this.#lang);
+      if (name === "label") return getStrings(this.#lang).ui.state_label;
+      return undefined;
+    };
+    form.computeHelper = ({ name }) =>
+      name === "attribute" ? getStrings(this.#lang).ui.state_attribute_helper : undefined;
+    form.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      this.#updateStateEntry(entry, event.detail.value);
+    });
+    this.#bindRowActions("state", entry, {
+      entries: this.#stateEntries,
+      list: this.#stateList,
+      move: (from, to) => this.#moveState(from, to),
+      onRemove: () => { if (entry.committed) this.#publishStates(); },
+    });
+    this.#describeState(entry, config);
+    return entry;
+  }
+
+  #describeState(entry: EditorEntry, config: CardConfig) {
+    const { ui } = getStrings(this.#lang);
+    const obj = this.#hass?.states[config.entity];
+    const name = obj ? this.#hass!.formatEntityName(obj) : config.entity;
+    const title = name || config.label || ui.edit_state;
+    requiredElement(entry.row, ".feature-title").textContent = title;
+    if (this.#editing?.entry === entry) {
+      this.#subTitle.textContent = title;
+    }
+    const description = [config.label, config.attribute].filter(Boolean).join(" · ");
+    const secondary = requiredElement(entry.row, ".secondary");
+    secondary.textContent = description;
+    secondary.hidden = !description;
+  }
+
+  #updateStateEntry(entry: EditorEntry, value: CardConfig) {
+    if (!this.#stateEntries.includes(entry)) return;
+    const state = { ...value };
+    for (const key of Object.keys(state)) {
+      if (state[key] === undefined || state[key] === "") delete state[key];
+    }
+    const hint = requiredElement(entry.detail, ".hint");
+    entry.form.data = state;
+    this.#describeState(entry, state);
+    try {
+      validateState(state, this.#lang);
+    } catch (error) {
+      hint.textContent = (error instanceof Error ? error.message : String(error));
+      hint.hidden = false;
+      return;
+    }
+    hint.hidden = true;
+    entry.committed = state;
+    this.#publishStates();
+  }
+
+  #moveState(from: number, to: number) {
+    if (moveListEntry(this.#stateEntries, from, to)) this.#publishStates();
+  }
+
+  #publishStates() {
+    const states = this.#stateEntries.flatMap(({ committed }) => (committed ? [{ ...committed }] : []));
+    this.#publish({ ...this.#config, states }, { preserveFormDraft: !this.#hint.hidden });
+  }
+
+  #appendControl(config: CardConfig, committed: boolean) {
+    const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
+    const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild!, true) as HAElement;
+    const form = requiredElement(detail, "ha-form");
+    const kind = config.type || "button";
+    const entry: EditorEntry = { row, detail, form, kind, committed: committed ? config : undefined };
+    form.hass = this.#hass;
+    form.schema = controlSchema(kind, this.#hass?.services, this.#lang);
+    form.data = { ...config };
+    form.computeLabel = ({ name }) =>
+      localizedFieldLabel(name === "entity" ? "control_entity" : name, this.#hass, this.#lang);
+    form.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      this.#updateEntry(entry, event.detail.value);
+    });
+    if (kind === "native") this.#attachFeatureEditor(entry, config);
+    const visibilityPanel = requiredElement(detail, ".visibility");
+    visibilityPanel.addEventListener("expanded-will-change", (event) => {
+      if (event.detail.expanded) {
+        this.#attachVisibilityEditor(entry).catch(() => this.#showVisibilityEditorError(entry));
+      }
+    });
+    this.#bindRowActions("control", entry, {
+      entries: this.#entries,
+      list: this.#list,
+      move: (from, to) => this.#moveControl(from, to),
+      onRemove: () => {
+        this.#syncFeaturesForm();
+        if (entry.committed) this.#publishControls();
+      },
+    });
+    this.#describe(entry, config);
+    return entry;
+  }
+
+  async #attachVisibilityEditor(entry: EditorEntry) {
+    if (entry.visibilityEditor || entry.loadingVisibility) return;
+    entry.loadingVisibility = true;
+    const ready = await loadVisibilityEditor();
+    entry.loadingVisibility = false;
+    if (!this.#entries.includes(entry) || entry.visibilityEditor) return;
+    if (!ready) {
+      this.#showVisibilityEditorError(entry);
+      return;
+    }
+    const editor = document.createElement("hui-card-visibility-editor");
+    const current = entry.form.data;
+    editor.hass = this.#hass;
+    editor.entityId = current.entity;
+    editor.config = current.visibility?.length ? { visibility: current.visibility } : {};
+    editor.addEventListener("value-changed", (event) => {
+      event.stopPropagation();
+      const visibility = event.detail.value?.visibility;
+      const next = { ...entry.form.data };
+      if (visibility?.length) next.visibility = visibility;
+      else delete next.visibility;
+      this.#updateEntry(entry, next);
+    });
+    entry.visibilityEditor = editor;
+    requiredElement(entry.detail, ".visibility-body").replaceChildren(editor);
+  }
+
+  #showVisibilityEditorError(entry: EditorEntry) {
+    const hint = document.createElement("div");
+    hint.className = "hint";
+    hint.textContent = getStrings(this.#lang).errors.visibility_editor_load;
+    requiredElement(entry.detail, ".visibility-body").replaceChildren(hint);
+  }
+
+  #attachFeatureEditor(entry: EditorEntry, config: CardConfig) {
+    const picker = document.createElement("hui-card-features-editor");
+    picker.hass = this.#hass;
+    picker.context = { entity_id: config.entity };
+    picker.features = config.features ?? [];
+    picker.label = getStrings(this.#lang).ui.tile_features;
+    entry.featureEditor = picker;
+    entry.form.after(picker);
+
+    picker.addEventListener("features-changed", (event) => {
+      event.stopPropagation();
+      const features = event.detail.features.filter(({ type }) => nativeFeatureType.test(type));
+      if (features.length !== event.detail.features.length) return;
+      this.#updateEntry(entry, { ...entry.form.data, features });
+    });
+    picker.addEventListener("edit-detail-element", (event) => {
+      event.stopPropagation();
+      const { index, elementConfig } = event.detail.subElementConfig;
+      this.dispatchEvent(new CustomEvent("edit-sub-element", {
+        bubbles: true,
+        composed: true,
+        detail: {
+          type: "feature",
+          config: elementConfig,
+          context: picker.context,
+          saveConfig: (feature: FeatureConfig) => {
+            const features = [...picker.features];
+            features[index] = feature;
+            this.#updateEntry(entry, { ...entry.form.data, features });
+          },
+        },
+      }));
+    });
+  }
+
+  #describe(entry: EditorEntry, config: CardConfig) {
+    const { controls, ui } = getStrings(this.#lang);
+    const { row, detail, kind } = entry;
+    const obj = this.#hass?.states[config.entity];
+    const name = obj ? this.#hass!.formatEntityName(obj) : config.entity;
+    const label = config.accessible_label || config.label || name;
+    requiredElement(row, ".feature-title").textContent = label || controls[(kind || "button") as keyof typeof controls];
+    if (this.#editing?.entry === entry) {
+      this.#subTitle.textContent = label || ui.edit_control;
+    }
+    const features = (Array.isArray(config.features) ? config.features : [])
+      .map((feature) => feature?.type)
+      .filter(Boolean)
+      .map((type) => localizeHa(this.#hass, `ui.panel.lovelace.editor.features.types.${type}.label`, type));
+    const count = config.visibility?.length ?? 0;
+    const fallback = kind === "native" ? ui.no_features_selected : controls[(kind || "button") as keyof typeof controls];
+    const base = features?.length ? features.join(", ") : fallback;
+    const description = count ? `${base} · ${ui.conditional}` : base;
+    const secondary = requiredElement(row, ".secondary");
+    secondary.textContent = label ? description : "";
+    secondary.hidden = !label || !description;
+    requiredElement(detail, ".visibility-summary").textContent =
+      localizedVisibilityLabel(count, this.#hass, this.#lang)!;
+  }
+
+  #updateEntry(entry: EditorEntry, value: CardConfig) {
+    if (!this.#entries.includes(entry)) return;
+    const control: CardConfig = { ...value, type: entry.kind };
+    delete control.row;
+    if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
+    for (const key of Object.keys(control)) {
+      if (control[key] === undefined || control[key] === "") delete control[key];
+    }
+    const hint = requiredElement(entry.detail, ".hint");
+    entry.form.data = control;
+    this.#describe(entry, control);
+    if (entry.visibilityEditor) {
+      if (entry.visibilityEditor.entityId !== control.entity) {
+        entry.visibilityEditor.entityId = control.entity;
+      }
+      if (!sameConfig(entry.visibilityEditor.config?.visibility, control.visibility)) {
+        entry.visibilityEditor.config = control.visibility?.length ? { visibility: control.visibility } : {};
+      }
+    }
+    if (entry.featureEditor) {
+      const picker = entry.featureEditor;
+      if (picker.context.entity_id !== control.entity) picker.context = { entity_id: control.entity };
+      const features = control.features ?? [];
+      if (Array.isArray(features) && picker.features !== features) picker.features = features;
+      if (isEntityId(control.entity) && Array.isArray(features) && !features.length) {
+        hint.hidden = true;
+        if (entry.committed) {
+          if (control.entity !== entry.committed.entity) {
+            hint.textContent = getStrings(this.#lang).errors.pending_replacement;
+            hint.hidden = false;
+            return;
+          }
+          entry.committed = undefined;
+          this.#publishControls();
+        }
+        return;
+      }
+    }
+    try {
+      validateControl(control, this.#lang);
+      if (entry.featureEditor && (control.entity !== entry.committed?.entity ||
+          !sameConfig(control.features, entry.committed.features))) {
+        validateFeatureSupport(entry.featureEditor, control, this.#lang);
+      }
+    } catch (error) {
+      hint.textContent = (error instanceof Error ? error.message : String(error));
+      hint.hidden = false;
+      return;
+    }
+    hint.hidden = true;
+    entry.committed = control;
+    this.#publishControls();
+  }
+
+  #moveControl(from: number, to: number) {
+    if (moveListEntry(this.#entries, from, to)) this.#publishControls();
+  }
+
+  #publishControls() {
+    const controls = this.#entries.flatMap(({ committed }) => {
+      if (!committed) return [];
+      const control = { ...committed };
+      delete control.row;
+      return [control];
+    });
+    this.#publish({ ...this.#config, controls }, { preserveFormDraft: !this.#hint.hidden });
+  }
+
+  #publish(config: CardConfig, { preserveFormDraft = false } = {}) {
+    for (const key of Object.keys(config)) {
+      if (config[key] === undefined) delete config[key];
+    }
+    try {
+      validateConfig(config, this.#lang);
+    } catch (error) {
+      this.#hint.textContent = (error instanceof Error ? error.message : String(error));
+      this.#hint.hidden = false;
+      return;
+    }
+    if (config.entity !== this.#config.entity ||
+        config.icon_entity !== this.#config.icon_entity ||
+        config.more_info_entity !== this.#config.more_info_entity) {
+      this.#interactionsForm.schema = interactionsSchema(config, this.#hass, this.#lang);
+    }
+    this.#interactionsForm.data = interactionsFormData(config);
+    if (!preserveFormDraft) {
+      this.#hint.hidden = true;
+      if (config.entity !== this.#config.entity ||
+          config.title_entity !== this.#config.title_entity ||
+          config.icon_entity !== this.#config.icon_entity) {
+        this.#form.schema = contentSchema(config, this.#hass, this.#lang);
+      }
+      this.#form.data = contentFormData(config);
+    }
+    this.#config = structuredClone(config);
+    this.#syncStatesPanel();
+    this.#syncFeaturesForm();
+    this.dispatchEvent(new CustomEvent("config-changed", {
+      bubbles: true,
+      composed: true,
+      detail: { config },
+    }));
+  }
+}

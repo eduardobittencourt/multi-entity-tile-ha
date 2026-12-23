@@ -1,0 +1,187 @@
+import type { HAElement } from "../types.ts";
+
+// These selectors address nodes owned by the card's static templates.
+export function requiredElement(root: ParentNode, selector: string): HAElement {
+  const element = root.querySelector(selector);
+  if (!(element instanceof HTMLElement)) throw new Error(`Missing template element: ${selector}`);
+  return element as HAElement;
+}
+
+export function createEditorTemplates() {
+  const editorTemplate = document.createElement("template");
+  editorTemplate.innerHTML = `
+  <style>
+    :host { display: block; }
+    [hidden] { display: none !important; }
+    .main-view { display: grid; gap: 16px; }
+    ha-expansion-panel {
+      display: block;
+      --expansion-panel-content-padding: 0;
+      border-radius: var(--ha-border-radius-md, 12px);
+      --ha-card-border-radius: var(--ha-border-radius-md, 12px);
+    }
+    ha-expansion-panel .panel-content { padding: 12px; }
+    ha-expansion-panel > *[slot="header"] {
+      margin: 0;
+      font-size: inherit;
+      font-weight: inherit;
+    }
+    ha-expansion-panel ha-icon[slot="leading-icon"] {
+      color: var(--secondary-text-color);
+    }
+    .states-body,
+    .controls-body { display: flex; flex-direction: column; }
+    .state-entries,
+    .entries { display: flex; flex-direction: column; }
+    .feature { display: flex; align-items: center; }
+    .feature .handle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      background: none;
+      padding: 0;
+      padding-inline-end: var(--ha-space-2, 8px);
+      color: var(--primary-text-color);
+      cursor: move;
+      cursor: grab;
+      touch-action: none;
+    }
+    .feature .handle > * { pointer-events: none; }
+    .feature-content {
+      min-height: var(--ha-space-15, 60px);
+      font-size: var(--ha-font-size-l, 1rem);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-grow: 1;
+      min-width: 0;
+      padding-block: 4px;
+    }
+    .feature-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .secondary {
+      font-size: var(--ha-font-size-s, 0.875rem);
+      color: var(--secondary-text-color);
+    }
+    .edit-icon,
+    .remove-icon {
+      --ha-icon-button-size: var(--ha-space-9, 36px);
+      color: var(--secondary-text-color);
+      flex-shrink: 0;
+    }
+    .add-state,
+    .add-control {
+      align-self: flex-start;
+      margin-top: var(--ha-space-2, 8px);
+    }
+    .features-form {
+      display: block;
+      margin-top: var(--ha-space-6, 24px);
+    }
+    .sub-view { display: grid; gap: 16px; }
+    .sub-header {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: var(--ha-font-size-l, 1.125rem);
+    }
+    .back-button { flex-shrink: 0; }
+    :host(:dir(rtl)) .back-button ha-icon { transform: scaleX(-1); }
+    .sub-title { overflow-wrap: anywhere; }
+    .state-detail,
+    .control-detail { display: grid; gap: 16px; }
+    .visibility-body { display: grid; gap: 8px; }
+    .hint { color: var(--error-color, #db4437); font-size: 0.9em; }
+  </style>
+  <div class="main-view">
+    <ha-form class="content"></ha-form>
+    <div class="hint config-hint" role="status" hidden></div>
+    <ha-expansion-panel class="states-panel" outlined>
+      <ha-icon slot="leading-icon" icon="mdi:format-list-bulleted"></ha-icon>
+      <h3 slot="header" class="states-heading"></h3>
+      <div class="panel-content states-body">
+        <ha-sortable class="states-sortable" handle-selector=".handle">
+          <div class="state-entries"></div>
+        </ha-sortable>
+        <ha-button class="add-state" appearance="filled" size="s">
+          <ha-icon slot="start" icon="mdi:plus" aria-hidden="true"></ha-icon>
+          <span class="add-state-label"></span>
+        </ha-button>
+      </div>
+    </ha-expansion-panel>
+    <ha-form class="interactions"></ha-form>
+    <ha-expansion-panel class="controls-panel" outlined>
+      <ha-icon slot="leading-icon" icon="mdi:list-box"></ha-icon>
+      <h3 slot="header" class="controls-heading"></h3>
+      <div class="panel-content controls-body">
+        <ha-sortable class="controls-sortable" handle-selector=".handle">
+          <div class="entries"></div>
+        </ha-sortable>
+        <ha-button class="add-control" appearance="filled" size="s">
+          <ha-icon slot="start" icon="mdi:plus" aria-hidden="true"></ha-icon>
+          <span class="add-control-label"></span>
+        </ha-button>
+        <ha-form class="features-form" hidden></ha-form>
+      </div>
+    </ha-expansion-panel>
+  </div>
+  <div class="sub-view" hidden>
+    <div class="sub-header">
+      <ha-icon-button class="back-button">
+        <ha-icon icon="mdi:chevron-left" aria-hidden="true"></ha-icon>
+      </ha-icon-button>
+      <span class="sub-title"></span>
+    </div>
+    <div class="sub-body"></div>
+  </div>
+`;
+
+  const rowTemplate = document.createElement("template");
+  rowTemplate.innerHTML = `
+  <div class="feature">
+    <button type="button" class="handle">
+      <ha-icon icon="mdi:drag-horizontal-variant" aria-hidden="true"></ha-icon>
+    </button>
+    <div class="feature-content">
+      <div class="feature-text">
+        <span class="feature-title"></span>
+        <span class="secondary"></span>
+      </div>
+    </div>
+    <ha-icon-button class="edit-icon" data-action="edit">
+      <ha-icon icon="mdi:pencil" aria-hidden="true"></ha-icon>
+    </ha-icon-button>
+    <ha-icon-button class="remove-icon" data-action="remove">
+      <ha-icon icon="mdi:delete" aria-hidden="true"></ha-icon>
+    </ha-icon-button>
+  </div>
+`;
+
+  const stateDetailTemplate = document.createElement("template");
+  stateDetailTemplate.innerHTML = `
+  <div class="state-detail">
+    <ha-form></ha-form>
+    <div class="hint" role="status" hidden></div>
+  </div>
+`;
+
+  const detailTemplate = document.createElement("template");
+  detailTemplate.innerHTML = `
+  <div class="control-detail">
+    <ha-form></ha-form>
+    <ha-expansion-panel class="visibility" outlined>
+      <ha-icon slot="leading-icon" icon="mdi:eye"></ha-icon>
+      <h3 slot="header" class="visibility-summary"></h3>
+      <div class="panel-content visibility-body"></div>
+    </ha-expansion-panel>
+    <div class="hint" role="status" hidden></div>
+  </div>
+`;
+
+  return { editorTemplate, rowTemplate, stateDetailTemplate, detailTemplate };
+}

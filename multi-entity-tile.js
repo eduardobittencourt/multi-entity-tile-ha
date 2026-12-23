@@ -1,22 +1,7 @@
 // Generated from TypeScript. Run npm run build; do not edit directly.
 "use strict";
 (() => {
-  // src/multi-entity-tile.ts
-  function requiredElement(root, selector) {
-    const element = root.querySelector(selector);
-    if (!(element instanceof HTMLElement)) throw new Error(`Missing template element: ${selector}`);
-    return element;
-  }
-  var tag = "multi-entity-tile";
-  var isEntityId = (value) => typeof value === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
-  var pressServices = {
-    button: "press",
-    input_button: "press",
-    scene: "turn_on",
-    script: "turn_on"
-  };
-  var validControlTypes = /* @__PURE__ */ new Set(["native", "button", "toggle", "more-info", "action"]);
-  var nativeFeatureType = /^[a-z][a-z0-9-]*$/;
+  // src/localization.ts
   var localeTable = {
     controls: {
       native: ["Native features", "Recursos nativos"],
@@ -177,807 +162,6 @@
     }
     return fallback;
   }
-  var nativeTile;
-  var visibilityEditorLoader;
-  function loadNativeTile() {
-    if (!nativeTile) {
-      nativeTile = (async () => {
-        if (!customElements.get("hui-tile-card")) {
-          const helpers = await window.loadCardHelpers();
-          helpers.createCardElement({ type: "tile", entity: "sun.sun" });
-        }
-        await customElements.whenDefined("hui-tile-card");
-        return customElements.get("hui-tile-card");
-      })().catch((error) => {
-        nativeTile = void 0;
-        throw error;
-      });
-    }
-    return nativeTile;
-  }
-  function loadVisibilityEditor() {
-    if (customElements.get("hui-card-visibility-editor")) return Promise.resolve(true);
-    if (!visibilityEditorLoader) {
-      visibilityEditorLoader = (async () => {
-        if (typeof window.loadCardHelpers !== "function") return false;
-        const helpers = await window.loadCardHelpers();
-        helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
-        await customElements.whenDefined("hui-conditional-card");
-        const Conditional = customElements.get("hui-conditional-card");
-        if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
-        return Boolean(customElements.get("hui-card-visibility-editor"));
-      })().catch(() => {
-        visibilityEditorLoader = void 0;
-        return false;
-      });
-    }
-    return visibilityEditorLoader;
-  }
-  var entitySelector = { entity: {} };
-  var textSelector = { text: {} };
-  var iconSelector = { icon: {} };
-  function validateState(state, lang = resolveLanguage()) {
-    if (!isEntityId(state?.entity)) {
-      throw new Error(getStrings(lang).errors.missing_state_entity);
-    }
-  }
-  function validateConfig(value, lang = resolveLanguage()) {
-    const config = value;
-    const { errors } = getStrings(lang);
-    if (!config || typeof config !== "object" || Array.isArray(config)) {
-      throw new Error(errors.invalid_config);
-    }
-    for (const key of ["entity", "icon_entity", "title_entity", "more_info_entity"]) {
-      if ((key === "entity" || config[key] != null && config[key] !== "") && !isEntityId(config[key])) {
-        throw new Error(errors.invalid_entity(key));
-      }
-    }
-    for (const key of ["states", "controls"]) {
-      if (config[key] === void 0) continue;
-      if (!Array.isArray(config[key]) || config[key].some((item) => !isEntityId(item?.entity))) {
-        throw new Error(errors.invalid_list_entity(key));
-      }
-    }
-    if (config.features != null && (!Array.isArray(config.features) || config.features.some((feature) => typeof feature?.type !== "string" || !feature.type.trim()))) {
-      throw new Error(errors.invalid_features);
-    }
-    for (const control of config.controls ?? []) validateControl(control, lang);
-  }
-  function validateControl(control, lang = resolveLanguage()) {
-    const { errors } = getStrings(lang);
-    const kind = control.type || "button";
-    if (!validControlTypes.has(kind)) {
-      throw new Error(errors.invalid_control_type(kind));
-    }
-    if (!isEntityId(control.entity)) {
-      throw new Error(errors.missing_control_entity);
-    }
-    if (kind === "native" && (!Array.isArray(control.features) || !control.features.length || control.features.some((feature) => typeof feature?.type !== "string" || !nativeFeatureType.test(feature.type)))) {
-      throw new Error(errors.missing_native_feature);
-    }
-    if (kind === "button" && !Object.hasOwn(pressServices, control.entity.split(".")[0])) {
-      throw new Error(errors.invalid_button_entity(control.entity));
-    }
-    if (kind === "action" && !isEntityId(control.perform_action)) {
-      throw new Error(errors.invalid_action);
-    }
-    if (control.data !== void 0 && (!control.data || typeof control.data !== "object" || Array.isArray(control.data))) {
-      throw new Error(errors.invalid_control_data(control.entity));
-    }
-    if (control.visibility !== void 0 && (!Array.isArray(control.visibility) || control.visibility.some((item) => !item || typeof item !== "object" || Array.isArray(item)))) {
-      throw new Error(errors.invalid_visibility(control.entity));
-    }
-  }
-  function serviceFor(control, stateObj) {
-    if (!stateObj || stateObj.state === "unavailable") return;
-    const domain = control.entity.split(".")[0];
-    switch (control.type || "button") {
-      case "button":
-        return [domain, pressServices[domain]];
-      case "action":
-        return control.perform_action.split(".");
-      case "toggle":
-        if (domain === "lock") {
-          if (stateObj.state === "locked") return ["lock", "unlock"];
-          if (stateObj.state === "unlocked") return ["lock", "lock"];
-        } else {
-          if (stateObj.state === "on") return [domain, "turn_off"];
-          if (stateObj.state === "off") return [domain, "turn_on"];
-        }
-    }
-  }
-  var rendererTag = `${tag}-renderer`;
-  var featureTag = `${tag}-feature`;
-  var visibilityTag = `${tag}-visibility`;
-  var pendingLegacyActions = /* @__PURE__ */ new WeakMap();
-  var inlineColumns = 3;
-  var commonHassKeys = [
-    "locale",
-    "language",
-    "localize",
-    "entities",
-    "devices",
-    "areas",
-    "floors",
-    "services",
-    "config",
-    "user",
-    "connected",
-    "themes",
-    "connection"
-  ];
-  var locationIdsByStates = /* @__PURE__ */ new WeakMap();
-  function locationIds(states) {
-    let ids = locationIdsByStates.get(states);
-    if (!ids) {
-      ids = { people: [], zones: [] };
-      for (const id of Object.keys(states)) {
-        if (id.startsWith("person.")) ids.people.push(id);
-        else if (id.startsWith("zone.")) ids.zones.push(id);
-      }
-      locationIdsByStates.set(states, ids);
-    }
-    return ids;
-  }
-  function isEntityReference(value) {
-    return isEntityId(value) && Number.isNaN(Number(value));
-  }
-  function trackLocationTarget(item, entities) {
-    const target = item.target;
-    if (!target || typeof target !== "object") return false;
-    for (const id of [target.entity_id].flat()) {
-      if (isEntityId(id) && id.startsWith("zone.")) entities.add(id);
-    }
-    return item.match_mode === "active_zone" || ["area_id", "label_id", "floor_id", "device_id"].some((key) => target[key] != null);
-  }
-  function* visibilityNodes(list, native) {
-    for (const item of list) {
-      if (!item || typeof item !== "object") continue;
-      yield item;
-      if (Array.isArray(item.conditions)) yield* visibilityNodes(item.conditions, native);
-      else if (native && item.conditions) yield* visibilityNodes([item.conditions], native);
-    }
-  }
-  function trackEntityReferences(item, native, entities) {
-    const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
-    for (const id of refs) entities.add(id);
-    const legacy = native && !("condition" in item) && ("state" in item || "state_not" in item);
-    const comparison = legacy || native && item.condition === "state" && !("entity_id" in item) ? item.state ?? item.state_not : void 0;
-    for (const value of [item.above, item.below, comparison].flat()) {
-      if (isEntityReference(value)) entities.add(value);
-    }
-    return !refs.length && (legacy || item.condition === "state" || item.condition === "numeric_state");
-  }
-  function collectVisibilityMeta(conditions, fallbackEntity, native) {
-    const entities = /* @__PURE__ */ new Set();
-    let hasLocation = false;
-    let trackAllZones = false;
-    let entity;
-    for (const item of visibilityNodes(conditions, native)) {
-      if (item.condition === "location") {
-        hasLocation = true;
-        if (native && trackLocationTarget(item, entities)) trackAllZones = true;
-      }
-      if (item.condition === "sun") entities.add("sun.sun");
-      if (trackEntityReferences(item, native, entities)) entity = fallbackEntity;
-    }
-    if (entity) entities.add(entity);
-    return { dependencies: { entityIds: [...entities], hasLocation, trackAllZones }, entity };
-  }
-  function visibilityEntitiesChanged(dependencies, previous, hass) {
-    const changed = (id) => hass.states[id] !== previous.states[id];
-    if (dependencies.entityIds.some(changed)) return true;
-    if (!dependencies.hasLocation) return false;
-    const next = locationIds(hass.states);
-    const last = locationIds(previous.states);
-    return next.people.length !== last.people.length || next.people.some(changed) || dependencies.trackAllZones && (next.zones.length !== last.zones.length || next.zones.some(changed));
-  }
-  function collectMediaQueries(conditions, queries) {
-    if (!Array.isArray(conditions)) return;
-    for (const item of conditions) {
-      if (!item || typeof item !== "object") continue;
-      if (item.condition === "screen" && typeof item.media_query === "string" && item.media_query) {
-        queries.add(item.media_query);
-      }
-      if (Array.isArray(item.conditions)) collectMediaQueries(item.conditions, queries);
-    }
-  }
-  function evaluateGroup(items, mode, evaluate) {
-    if (!Array.isArray(items) || !items.length) return void 0;
-    const decisive = mode === "or";
-    let unknown = false;
-    for (const item of items) {
-      const result = evaluate(item);
-      if (result === decisive) return decisive;
-      if (result === void 0) unknown = true;
-    }
-    return unknown ? void 0 : !decisive;
-  }
-  function conditionEntities(condition, contextEntity) {
-    if (condition.entity_id === null || condition.entity === null) return void 0;
-    const ids = condition.entity_id ?? condition.entity ?? contextEntity;
-    const list = Array.isArray(ids) ? ids : [ids];
-    return list.every(isEntityId) ? list : void 0;
-  }
-  function evaluateStateCondition(condition, hass, contextEntity) {
-    const positive = condition.state !== void 0;
-    const expected = positive ? condition.state : condition.state_not;
-    const values = Array.isArray(expected) ? expected : [expected];
-    if (!values.length || !values.every((value) => typeof value === "string")) return void 0;
-    return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
-      const current = hass.states[id]?.state;
-      if (current === void 0) return void 0;
-      return positive ? values.includes(current) : !values.includes(current);
-    });
-  }
-  function finiteNumber(value) {
-    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return void 0;
-    const number = Number(value);
-    return Number.isFinite(number) ? number : void 0;
-  }
-  function evaluateNumericCondition(condition, hass, contextEntity) {
-    if (condition.above === void 0 && condition.below === void 0) return void 0;
-    const bound = (limit) => finiteNumber(isEntityReference(limit) ? hass.states[limit]?.state : limit);
-    const above = condition.above === void 0 ? -Infinity : bound(condition.above);
-    const below = condition.below === void 0 ? Infinity : bound(condition.below);
-    if (above === void 0 || below === void 0) return void 0;
-    return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
-      const value = finiteNumber(hass.states[id]?.state);
-      return value === void 0 ? void 0 : value > above && value < below;
-    });
-  }
-  function evaluateFallbackCondition(condition, hass, contextEntity) {
-    if (!condition || typeof condition !== "object") return void 0;
-    switch (condition.condition) {
-      case "state":
-        return evaluateStateCondition(condition, hass, contextEntity);
-      case "numeric_state":
-        return evaluateNumericCondition(condition, hass, contextEntity);
-      case "user":
-        if (!hass.user?.id || !Array.isArray(condition.users) || !condition.users.length || !condition.users.every((id) => typeof id === "string" && id)) return void 0;
-        return condition.users.includes(hass.user.id);
-      case "screen":
-        return typeof condition.media_query === "string" && condition.media_query.trim() && typeof window.matchMedia === "function" ? window.matchMedia(condition.media_query).matches : void 0;
-      case "and":
-      case "or":
-      case "not": {
-        if (!Array.isArray(condition.conditions)) return void 0;
-        const mode = condition.condition === "and" ? "and" : "or";
-        const result = evaluateGroup(condition.conditions, mode, (item) => evaluateFallbackCondition(item, hass, contextEntity));
-        return condition.condition === "not" && result !== void 0 ? !result : result;
-      }
-      default:
-        return void 0;
-    }
-  }
-  function registerVisibilityObserver() {
-    const registered = customElements.get(visibilityTag);
-    if (registered) return typeof registered.prototype._conditionsVisible === "function";
-    const HuiCard = customElements.get("hui-card");
-    const Mixin = HuiCard && Object.getPrototypeOf(HuiCard);
-    if (typeof Mixin?.prototype?._conditionsVisible === "function" && typeof Mixin?.prototype?.setupConditionalListeners === "function") {
-      customElements.define(visibilityTag, class extends Mixin {
-        #hass;
-        onChange;
-        #last;
-        createRenderRoot() {
-          return this;
-        }
-        connectedCallback() {
-          super.connectedCallback();
-          this._updateVisibility();
-        }
-        set hass(hass) {
-          this.#hass = hass;
-          this.setupConditionalListeners();
-          this._updateVisibility();
-        }
-        get hass() {
-          return this.#hass;
-        }
-        configure(visibility, entityId) {
-          this._conditionContext = entityId ? { entity_id: entityId } : {};
-          this._config = { visibility };
-          this.setupConditionalListeners();
-          this._updateVisibility();
-        }
-        get visible() {
-          return this._conditionsVisible();
-        }
-        _updateVisibility() {
-          const next = this._conditionsVisible();
-          if (next === this.#last) return;
-          this.#last = next;
-          this.onChange?.(next);
-        }
-      });
-      return true;
-    }
-    customElements.define(visibilityTag, class extends HTMLElement {
-      #hass;
-      #visibility;
-      #entityId;
-      onChange;
-      #last;
-      #cleanups = [];
-      connectedCallback() {
-        this.#bindMedia();
-        this.#notify();
-      }
-      disconnectedCallback() {
-        this.#unbindMedia();
-      }
-      set hass(hass) {
-        this.#hass = hass;
-        this.#notify();
-      }
-      get hass() {
-        return this.#hass;
-      }
-      configure(visibility, entityId) {
-        this.#visibility = visibility;
-        this.#entityId = entityId;
-        if (this.isConnected) this.#bindMedia();
-        this.#notify();
-      }
-      get visible() {
-        if (!this.#visibility?.length) return true;
-        const hass = this.#hass;
-        return !!hass && this.#visibility.every((item) => evaluateFallbackCondition(item, hass, this.#entityId) === true);
-      }
-      #bindMedia() {
-        this.#unbindMedia();
-        if (typeof window.matchMedia !== "function") return;
-        const queries = /* @__PURE__ */ new Set();
-        collectMediaQueries(this.#visibility, queries);
-        for (const query of queries) {
-          const media = window.matchMedia(query);
-          const listener = () => this.#notify();
-          media.addEventListener("change", listener);
-          this.#cleanups.push(() => media.removeEventListener("change", listener));
-        }
-      }
-      #unbindMedia() {
-        for (const cleanup of this.#cleanups) cleanup();
-        this.#cleanups = [];
-      }
-      #notify() {
-        const next = this.visible;
-        if (next === this.#last) return;
-        this.#last = next;
-        this.onChange?.(next);
-      }
-    });
-    return false;
-  }
-  function sameConfig(previous, next) {
-    if (previous === next) return true;
-    if (!previous || !next || typeof previous !== "object" || typeof next !== "object" || Array.isArray(previous) !== Array.isArray(next)) return false;
-    if (Array.isArray(previous) && previous.length !== next.length) return false;
-    const keys = Object.keys(previous).filter((key) => previous[key] !== void 0);
-    return keys.length === Object.keys(next).filter((key) => next[key] !== void 0).length && keys.every((key) => Object.hasOwn(next, key) && sameConfig(previous[key], next[key]));
-  }
-  function entityFeature(entity, feature, control) {
-    return { type: `custom:${featureTag}`, entity, feature, control };
-  }
-  function featurePosition(config) {
-    return config?.vertical ? "bottom" : config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
-  }
-  function createTileRenderer(Tile) {
-    return class extends Tile {
-      #sources;
-      #secondary;
-      #stateFields = [];
-      constructor() {
-        super();
-        const nativeLayout = this._featureLayout;
-        if (typeof nativeLayout !== "function") return;
-        this._featureLayout = (config) => {
-          const layout = nativeLayout.call(this, config);
-          return layout.inline.length && layout.below.length >= inlineColumns ? { ...layout, columns: inlineColumns } : layout;
-        };
-        this._featureRows = (config) => {
-          const { below, columns } = this._featureLayout(config);
-          return Math.ceil(below.length / Math.max(columns, 1));
-        };
-      }
-      configure(config) {
-        const { controls = [], states, title_entity, icon_entity, more_info_entity, ...options } = config;
-        const iconEntity = icon_entity || config.entity;
-        const stateSources = states ?? (iconEntity === config.entity ? void 0 : config.state_content === void 0 ? [{ entity: config.entity }] : [config.state_content].flat().map((attribute) => ({ entity: config.entity, attribute })));
-        const nativeState = stateSources?.length && stateSources.every(({ entity, label }) => entity === iconEntity && !label) && (stateSources.length === 1 || stateSources.every(({ attribute }) => attribute));
-        const features = (config.features ?? []).map((feature) => iconEntity === config.entity ? feature : entityFeature(config.entity, feature));
-        for (const control of controls) {
-          if (control.type === "native") {
-            features.push(...control.features.map((feature) => entityFeature(control.entity, feature)));
-          } else {
-            features.push(entityFeature(control.entity, void 0, control));
-          }
-        }
-        const nativeConfig = {
-          ...options,
-          type: "tile",
-          entity: iconEntity,
-          features,
-          features_position: featurePosition(config)
-        };
-        if (stateSources !== void 0) {
-          nativeConfig.hide_state = config.hide_state || !nativeState;
-          if (nativeState) {
-            const content = stateSources.map(({ attribute }) => attribute).filter((value) => Boolean(value));
-            nativeConfig.state_content = content.length ? content : void 0;
-          }
-        }
-        const moreInfoTarget = more_info_entity || (iconEntity !== config.entity ? config.entity : void 0);
-        if (moreInfoTarget) {
-          if (!config.tap_action) {
-            nativeConfig.tap_action = { action: "more-info", entity: moreInfoTarget };
-          }
-          for (const actionKey of ["tap_action", "hold_action", "double_tap_action"]) {
-            const action = nativeConfig[actionKey];
-            if (action?.action === "more-info" && !action.entity) {
-              nativeConfig[actionKey] = { ...action, entity: moreInfoTarget };
-            }
-          }
-        }
-        super.setConfig(nativeConfig);
-        this.#sources = {
-          title_entity: title_entity || config.entity,
-          name: config.name,
-          time_format: config.time_format,
-          alternateStates: !config.hide_state && !nativeState ? stateSources : void 0
-        };
-      }
-      willUpdate(changed) {
-        const config = this.#sources;
-        if (this.hass && this._config && config && config.title_entity !== this._config.entity) {
-          const state = this.hass.states[config.title_entity];
-          this._config.name = state ? this.hass.formatEntityName(state, config.name) : typeof config.name === "string" ? config.name : config.title_entity;
-        }
-        super.willUpdate(changed);
-      }
-      updated(changed) {
-        super.updated(changed);
-        const features = this.renderRoot.querySelector('hui-card-features[slot="features"]');
-        if (features && !features.style.getPropertyValue("--ha-card-feature-divider")) {
-          features.style.setProperty("--ha-card-feature-divider", "none");
-          features.style.setProperty("--ha-card-feature-divider-inset", "0px");
-          features.style.setProperty("--ha-card-feature-column-gap", "var(--ha-card-feature-gap, 12px)");
-        }
-        if (features) {
-          const columns = features.columns === inlineColumns ? `repeat(${inlineColumns}, minmax(0px, 1fr))` : "";
-          if (features.style.gridTemplateColumns !== columns) features.style.gridTemplateColumns = columns;
-        }
-        const sources = this.#sources?.alternateStates;
-        const info = this.renderRoot.querySelector("ha-tile-info");
-        if (!info || !sources?.length || !this.hass) return;
-        let secondary = info.querySelector(':scope > [slot="secondary"]');
-        if (secondary !== this.#secondary || !secondary) {
-          if (!secondary) {
-            secondary = document.createElement("span");
-            secondary.slot = "secondary";
-            info.append(secondary);
-          }
-          this.#secondary = secondary;
-          const content = document.createDocumentFragment();
-          this.#stateFields = sources.map(({ label, attribute }, index) => {
-            if (index) content.append(" \xB7 ");
-            if (label) content.append(`${label} `);
-            const display = document.createElement("state-display");
-            if (attribute) display.content = [attribute];
-            display.timeFormat = this.#sources.time_format;
-            content.append(display);
-            return display;
-          });
-          secondary.prepend(content);
-        }
-        this.#stateFields.forEach((display, index) => {
-          display.stateObj = this.hass.states[sources[index].entity];
-        });
-      }
-    };
-  }
-  function registerTileRenderer(Tile) {
-    if (customElements.get(rendererTag)) return;
-    customElements.define(featureTag, MultiEntityFeature);
-    customElements.define(rendererTag, createTileRenderer(Tile));
-  }
-  var MultiEntityFeature = class extends HTMLElement {
-    #config;
-    #widget;
-    #hass;
-    #color;
-    #position;
-    constructor() {
-      super();
-      const root = this.attachShadow({ mode: "open" });
-      const style = document.createElement("style");
-      style.textContent = ":host { display: block; min-width: 0; }";
-      root.append(style);
-    }
-    setConfig(config) {
-      this.#config = config;
-      const widget = document.createElement(config.feature ? "hui-card-feature" : "ha-control-button");
-      if (config.feature) {
-        widget.feature = config.feature;
-        widget.context = { entity_id: config.entity };
-        widget.color = this.#color;
-        widget.position = this.#position;
-      } else {
-        const control = config.control;
-        widget.addEventListener("click", () => this.#runLegacy(widget, control));
-        if (pendingLegacyActions.has(control)) {
-          pendingLegacyActions.set(control, () => this.#updateLegacy(widget, control));
-        }
-      }
-      this.#widget?.remove();
-      this.#widget = widget;
-      this.shadowRoot.append(widget);
-      this.hass = this.#hass;
-    }
-    set hass(hass) {
-      this.#hass = hass;
-      if (!this.#widget) return;
-      if (this.#config.feature) this.#widget.hass = hass;
-      else this.#updateLegacy(this.#widget, this.#config.control);
-    }
-    set color(color) {
-      this.#color = color;
-      if (this.#config?.feature) this.#widget.color = color;
-    }
-    set position(position) {
-      this.#position = position;
-      if (this.#config?.feature) this.#widget.position = position;
-    }
-    #updateLegacy(widget, item) {
-      const state = this.#hass?.states[item.entity];
-      const active = state?.state === "on" || state?.state === "locked";
-      const name = state ? this.#hass.formatEntityName(state) : item.entity;
-      const glyph = item.type === "toggle" && (active ? item.on_icon : item.off_icon) || item.icon;
-      widget.label = item.accessible_label || item.label || name;
-      widget.disabled = pendingLegacyActions.has(item) || !state || item.type !== "more-info" && (state.state === "unavailable" || !serviceFor(item, state));
-      const label = String(glyph ? item.label ?? "" : item.label || name);
-      if (glyph && (widget.firstElementChild?.icon !== glyph || widget.textContent !== label)) {
-        const icon = document.createElement("ha-icon");
-        icon.icon = glyph;
-        widget.replaceChildren(icon, label);
-      } else if (!glyph && (widget.firstElementChild || widget.textContent !== label)) {
-        widget.textContent = label;
-      }
-    }
-    async #runLegacy(widget, item) {
-      if (widget.disabled || widget !== this.#widget) return;
-      if (item.type === "more-info") {
-        this.dispatchEvent(new CustomEvent("hass-more-info", {
-          bubbles: true,
-          composed: true,
-          detail: { entityId: item.entity }
-        }));
-        return;
-      }
-      const action = serviceFor(item, this.#hass?.states[item.entity]);
-      if (!action) return;
-      const [domain, service] = action;
-      pendingLegacyActions.set(item, () => this.#updateLegacy(widget, item));
-      widget.disabled = true;
-      try {
-        await this.#hass.callService(domain, service, item.data ?? {}, { entity_id: item.entity });
-      } catch {
-      } finally {
-        const refresh = pendingLegacyActions.get(item);
-        pendingLegacyActions.delete(item);
-        refresh();
-      }
-    }
-  };
-  var MultiEntityTile = class extends HTMLElement {
-    #config;
-    #hass;
-    #tile;
-    #preview = false;
-    #layout;
-    #entityIds = [];
-    #observers = [];
-    #visibilityByIndex = [];
-    #visibilityMask = "";
-    #visibilityDirty = false;
-    #updatingObservers = false;
-    constructor() {
-      super();
-      const root = this.attachShadow({ mode: "open" });
-      const style = document.createElement("style");
-      style.textContent = ":host { display: block; height: 100%; }";
-      root.append(style);
-      loadNativeTile().then((Tile) => {
-        registerTileRenderer(Tile);
-        this.#mountTile();
-      }).catch(() => {
-        root.append(getStrings(this.#hass).errors.tile_load);
-      });
-    }
-    static getStubConfig(hass, entities = [], fallback = []) {
-      return { entity: entities[0] || fallback[0] || Object.keys(hass?.states ?? {})[0] || "sun.sun" };
-    }
-    static async getConfigElement() {
-      const tile = await loadNativeTile();
-      if (!customElements.get("hui-card-features-editor") || !customElements.get("ha-expansion-panel")) {
-        await tile.getConfigElement();
-      }
-      if (!customElements.get(editorTag)) customElements.define(editorTag, MultiEntityTileEditor);
-      return document.createElement(editorTag);
-    }
-    setConfig(config) {
-      if (this.#config && sameConfig(config, this.#config)) return;
-      validateConfig(config, resolveLanguage(this.#hass));
-      const snapshot = structuredClone(config);
-      if (snapshot.controls) snapshot.controls = snapshot.controls.map((control) => ({ ...control }));
-      this.#config = snapshot;
-      this.#setupVisibilityObservers();
-      if (this.#tile) this.#mountTile();
-    }
-    #setupVisibilityObservers() {
-      for (const { element } of this.#observers) {
-        element.onChange = void 0;
-        element.remove();
-      }
-      this.#visibilityDirty = false;
-      this.#observers = [];
-      this.#visibilityByIndex = (this.#config?.controls ?? []).map(() => true);
-      const grouped = /* @__PURE__ */ new Map();
-      let native;
-      (this.#config?.controls ?? []).forEach((control, index) => {
-        if (!control.visibility?.length) return;
-        native ??= registerVisibilityObserver();
-        const meta = collectVisibilityMeta(control.visibility, control.entity, native);
-        const key = JSON.stringify([meta.entity, control.visibility]);
-        let group = grouped.get(key);
-        if (!group) {
-          group = { visibility: control.visibility, ...meta, indices: [] };
-          grouped.set(key, group);
-        }
-        group.indices.push(index);
-      });
-      for (const group of grouped.values()) {
-        const element = document.createElement(visibilityTag);
-        element.hidden = true;
-        this.shadowRoot.append(element);
-        element.configure(group.visibility, group.entity);
-        if (this.#hass) element.hass = this.#hass;
-        const visible = element.visible;
-        for (const index of group.indices) this.#visibilityByIndex[index] = visible;
-        element.onChange = (next) => {
-          for (const index of group.indices) this.#visibilityByIndex[index] = next;
-          this.#scheduleVisibilityRefresh();
-        };
-        this.#observers.push({ element, dependencies: group.dependencies });
-      }
-      this.#visibilityMask = this.#computeVisibilityMask();
-    }
-    #effectiveConfig(config = this.#config) {
-      if (!config || !config.controls?.length || this.#preview) return config;
-      const controls = config.controls.filter((_, index) => this.#visibilityByIndex[index] !== false);
-      return controls.length === config.controls.length ? config : { ...config, controls };
-    }
-    #computeVisibilityMask() {
-      return this.#visibilityByIndex.map((visible) => this.#preview || visible !== false ? "1" : "0").join("");
-    }
-    #scheduleVisibilityRefresh() {
-      if (this.#visibilityDirty) return;
-      this.#visibilityDirty = true;
-      if (this.#updatingObservers) return;
-      queueMicrotask(() => {
-        if (this.#visibilityDirty) this.#refreshVisibility();
-      });
-    }
-    #refreshVisibility() {
-      this.#visibilityDirty = false;
-      const nextMask = this.#computeVisibilityMask();
-      if (nextMask === this.#visibilityMask) return;
-      this.#visibilityMask = nextMask;
-      if (!this.#tile || !this.#config) return;
-      const prevGrid = this.getGridOptions();
-      this.#mountTile();
-      const nextGrid = this.getGridOptions();
-      if (nextGrid.rows !== prevGrid.rows || nextGrid.min_columns !== prevGrid.min_columns || nextGrid.columns !== prevGrid.columns) {
-        const target = this.parentElement?.tagName === "HUI-CARD" ? this.parentElement : this;
-        target.dispatchEvent(new CustomEvent("card-updated", { bubbles: true, composed: true }));
-      }
-    }
-    #mountTile() {
-      const config = this.#effectiveConfig();
-      if (config) {
-        this.#entityIds = [...new Set([
-          config.entity,
-          config.icon_entity,
-          config.title_entity,
-          config.more_info_entity,
-          ...(config.states ?? []).map(({ entity }) => entity),
-          ...(config.controls ?? []).map(({ entity }) => entity)
-        ].filter((id) => Boolean(id)))];
-      }
-      const tile = document.createElement(rendererTag);
-      tile.layout = this.#layout;
-      tile.inert = this.#preview;
-      if (config) tile.configure(config);
-      tile.hass = this.#hass;
-      if (this.#tile) this.#tile.replaceWith(tile);
-      else this.shadowRoot.append(tile);
-      this.#tile = tile;
-    }
-    getCardSize() {
-      return typeof this.#tile?.getCardSize === "function" ? this.#tile.getCardSize() : this.getGridOptions().rows;
-    }
-    getGridOptions() {
-      if (typeof this.#tile?.getGridOptions === "function") return this.#tile.getGridOptions();
-      const config = this.#effectiveConfig();
-      const inline = featurePosition(config) === "inline";
-      const features = (config?.features?.length ?? 0) + (config?.controls ?? []).reduce(
-        (total, control) => total + (control.type === "native" ? control.features.length : 1),
-        0
-      );
-      const below = inline ? Math.ceil(Math.max(0, features - 1) / inlineColumns) : features;
-      const height = 1 + Number(!!config?.vertical) + below;
-      return { columns: 6, rows: height, min_columns: config?.vertical ? 3 : inline && features ? 12 : 6, min_rows: height };
-    }
-    set layout(layout) {
-      this.#layout = layout;
-      if (this.#tile) this.#tile.layout = layout;
-    }
-    set preview(preview) {
-      const next = Boolean(preview);
-      if (next === this.#preview) return;
-      this.#preview = next;
-      if (this.#tile) this.#tile.inert = this.#preview;
-      this.#refreshVisibility();
-    }
-    get preview() {
-      return this.#preview;
-    }
-    set hass(hass) {
-      const previous = this.#hass;
-      this.#hass = hass;
-      const commonChanged = !previous || !hass || commonHassKeys.some((key) => hass[key] !== previous[key]);
-      const tile = this.#tile;
-      try {
-        for (const { element, dependencies } of this.#observers) {
-          if (commonChanged || visibilityEntitiesChanged(dependencies, previous, hass)) {
-            this.#updatingObservers = true;
-            element.hass = hass;
-          }
-        }
-      } finally {
-        const flush = this.#updatingObservers && this.#visibilityDirty;
-        this.#updatingObservers = false;
-        if (flush) this.#refreshVisibility();
-      }
-      if (tile && tile === this.#tile && (commonChanged || this.#entityIds.some((id) => hass.states[id] !== previous.states[id]))) {
-        tile.hass = hass;
-      }
-    }
-  };
-  var editorTag = `${tag}-editor`;
-  var toggleIconDomains = /* @__PURE__ */ new Set([
-    "automation",
-    "button",
-    "fan",
-    "group",
-    "humidifier",
-    "input_boolean",
-    "input_button",
-    "light",
-    "scene",
-    "siren",
-    "switch",
-    "valve"
-  ]);
-  function defaultIconTapAction(entityId, services) {
-    if (!entityId || !isEntityId(entityId)) return "more-info";
-    const domain = entityId.split(".")[0];
-    if (toggleIconDomains.has(domain) || services?.[domain]?.turn_on && services?.[domain]?.turn_off) {
-      return "toggle";
-    }
-    return "none";
-  }
   var layoutLabels = {
     content: { en: "Content", "pt-BR": "Conte\xFAdo" },
     interactions: { en: "Interactions", "pt-BR": "Intera\xE7\xF5es" },
@@ -1059,6 +243,106 @@
       }
     }
   };
+
+  // src/config.ts
+  var isEntityId = (value) => typeof value === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
+  var pressServices = {
+    button: "press",
+    input_button: "press",
+    scene: "turn_on",
+    script: "turn_on"
+  };
+  var validControlTypes = /* @__PURE__ */ new Set(["native", "button", "toggle", "more-info", "action"]);
+  var nativeFeatureType = /^[a-z][a-z0-9-]*$/;
+  function validateState(state, lang = resolveLanguage()) {
+    if (!isEntityId(state?.entity)) {
+      throw new Error(getStrings(lang).errors.missing_state_entity);
+    }
+  }
+  function validateConfig(value, lang = resolveLanguage()) {
+    const config = value;
+    const { errors } = getStrings(lang);
+    if (!config || typeof config !== "object" || Array.isArray(config)) {
+      throw new Error(errors.invalid_config);
+    }
+    for (const key of ["entity", "icon_entity", "title_entity", "more_info_entity"]) {
+      if ((key === "entity" || config[key] != null && config[key] !== "") && !isEntityId(config[key])) {
+        throw new Error(errors.invalid_entity(key));
+      }
+    }
+    for (const key of ["states", "controls"]) {
+      if (config[key] === void 0) continue;
+      if (!Array.isArray(config[key]) || config[key].some((item) => !isEntityId(item?.entity))) {
+        throw new Error(errors.invalid_list_entity(key));
+      }
+    }
+    if (config.features != null && (!Array.isArray(config.features) || config.features.some((feature) => typeof feature?.type !== "string" || !feature.type.trim()))) {
+      throw new Error(errors.invalid_features);
+    }
+    for (const control of config.controls ?? []) validateControl(control, lang);
+  }
+  function validateControl(control, lang = resolveLanguage()) {
+    const { errors } = getStrings(lang);
+    const kind = control.type || "button";
+    if (!validControlTypes.has(kind)) {
+      throw new Error(errors.invalid_control_type(kind));
+    }
+    if (!isEntityId(control.entity)) {
+      throw new Error(errors.missing_control_entity);
+    }
+    if (kind === "native" && (!Array.isArray(control.features) || !control.features.length || control.features.some((feature) => typeof feature?.type !== "string" || !nativeFeatureType.test(feature.type)))) {
+      throw new Error(errors.missing_native_feature);
+    }
+    if (kind === "button" && !Object.hasOwn(pressServices, control.entity.split(".")[0])) {
+      throw new Error(errors.invalid_button_entity(control.entity));
+    }
+    if (kind === "action" && !isEntityId(control.perform_action)) {
+      throw new Error(errors.invalid_action);
+    }
+    if (control.data !== void 0 && (!control.data || typeof control.data !== "object" || Array.isArray(control.data))) {
+      throw new Error(errors.invalid_control_data(control.entity));
+    }
+    if (control.visibility !== void 0 && (!Array.isArray(control.visibility) || control.visibility.some((item) => !item || typeof item !== "object" || Array.isArray(item)))) {
+      throw new Error(errors.invalid_visibility(control.entity));
+    }
+  }
+  function sameConfig(previous, next) {
+    if (previous === next) return true;
+    if (!previous || !next || typeof previous !== "object" || typeof next !== "object" || Array.isArray(previous) !== Array.isArray(next)) return false;
+    if (Array.isArray(previous) && previous.length !== next.length) return false;
+    const keys = Object.keys(previous).filter((key) => previous[key] !== void 0);
+    return keys.length === Object.keys(next).filter((key) => next[key] !== void 0).length && keys.every((key) => Object.hasOwn(next, key) && sameConfig(previous[key], next[key]));
+  }
+  function featurePosition(config) {
+    return config?.vertical ? "bottom" : config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
+  }
+
+  // src/editor/schema.ts
+  var entitySelector = { entity: {} };
+  var textSelector = { text: {} };
+  var iconSelector = { icon: {} };
+  var toggleIconDomains = /* @__PURE__ */ new Set([
+    "automation",
+    "button",
+    "fan",
+    "group",
+    "humidifier",
+    "input_boolean",
+    "input_button",
+    "light",
+    "scene",
+    "siren",
+    "switch",
+    "valve"
+  ]);
+  function defaultIconTapAction(entityId, services) {
+    if (!entityId || !isEntityId(entityId)) return "more-info";
+    const domain = entityId.split(".")[0];
+    if (toggleIconDomains.has(domain) || services?.[domain]?.turn_on && services?.[domain]?.turn_off) {
+      return "toggle";
+    }
+    return "none";
+  }
   function layoutSelector(name, lang, disabledOption, hass) {
     const options = Object.entries(layoutOptions[name]).map(([value, entry]) => ({
       label: entry.haLabel ? localizeHa(hass, entry.haLabel, entry.label[lang]) : entry.label[lang],
@@ -1072,16 +356,6 @@
       disabled: value === disabledOption
     }));
     return { name, required: true, selector: { select: { mode: "box", options } } };
-  }
-  function validateFeatureSupport(picker, control, lang = resolveLanguage()) {
-    const { errors } = getStrings(lang);
-    if (!picker.hass?.states[control.entity] || typeof picker._supportsFeatureType !== "function") {
-      throw new Error(errors.feature_support_unavailable);
-    }
-    const unsupported = control.features.filter(({ type }) => !picker._supportsFeatureType(type));
-    if (unsupported.length) {
-      throw new Error(errors.unsupported_features(unsupported.map(({ type }) => type).join(", ")));
-    }
   }
   function contentLayout(config) {
     return config.vertical ? "vertical" : "horizontal";
@@ -1211,18 +485,12 @@
     schema.push({ name: "", type: "expandable", title: ui.advanced_options, schema: presentation });
     return schema;
   }
-  function entityMetaChanged(entityId, previous, hass) {
-    return previous?.states[entityId] !== hass?.states[entityId] || previous?.entities?.[entityId] !== hass?.entities?.[entityId];
-  }
-  function moveListEntry(entries, from, to) {
-    const entry = entries[from];
-    const target = entries[to];
-    if (!entry || !target || from === to) return false;
-    entries.splice(from, 1);
-    entries.splice(to, 0, entry);
-    if (to < from) target.row.before(entry.row);
-    else target.row.after(entry.row);
-    return true;
+
+  // src/editor/templates.ts
+  function requiredElement(root, selector) {
+    const element = root.querySelector(selector);
+    if (!(element instanceof HTMLElement)) throw new Error(`Missing template element: ${selector}`);
+    return element;
   }
   function createEditorTemplates() {
     const editorTemplate = document.createElement("template");
@@ -1397,6 +665,50 @@
   </div>
 `;
     return { editorTemplate, rowTemplate, stateDetailTemplate, detailTemplate };
+  }
+
+  // src/editor/editor.ts
+  var visibilityEditorLoader;
+  function loadVisibilityEditor() {
+    if (customElements.get("hui-card-visibility-editor")) return Promise.resolve(true);
+    if (!visibilityEditorLoader) {
+      visibilityEditorLoader = (async () => {
+        if (typeof window.loadCardHelpers !== "function") return false;
+        const helpers = await window.loadCardHelpers();
+        helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
+        await customElements.whenDefined("hui-conditional-card");
+        const Conditional = customElements.get("hui-conditional-card");
+        if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
+        return Boolean(customElements.get("hui-card-visibility-editor"));
+      })().catch(() => {
+        visibilityEditorLoader = void 0;
+        return false;
+      });
+    }
+    return visibilityEditorLoader;
+  }
+  function validateFeatureSupport(picker, control, lang = resolveLanguage()) {
+    const { errors } = getStrings(lang);
+    if (!picker.hass?.states[control.entity] || typeof picker._supportsFeatureType !== "function") {
+      throw new Error(errors.feature_support_unavailable);
+    }
+    const unsupported = control.features.filter(({ type }) => !picker._supportsFeatureType(type));
+    if (unsupported.length) {
+      throw new Error(errors.unsupported_features(unsupported.map(({ type }) => type).join(", ")));
+    }
+  }
+  function entityMetaChanged(entityId, previous, hass) {
+    return previous?.states[entityId] !== hass?.states[entityId] || previous?.entities?.[entityId] !== hass?.entities?.[entityId];
+  }
+  function moveListEntry(entries, from, to) {
+    const entry = entries[from];
+    const target = entries[to];
+    if (!entry || !target || from === to) return false;
+    entries.splice(from, 1);
+    entries.splice(to, 0, entry);
+    if (to < from) target.row.before(entry.row);
+    else target.row.after(entry.row);
+    return true;
   }
   var editorTemplates;
   var MultiEntityTileEditor = class extends HTMLElement {
@@ -1957,6 +1269,714 @@
         composed: true,
         detail: { config }
       }));
+    }
+  };
+
+  // src/tags.ts
+  var tag = "multi-entity-tile";
+  var rendererTag = `${tag}-renderer`;
+  var featureTag = `${tag}-feature`;
+  var visibilityTag = `${tag}-visibility`;
+  var editorTag = `${tag}-editor`;
+
+  // src/runtime/feature.ts
+  var pendingLegacyActions = /* @__PURE__ */ new WeakMap();
+  function serviceFor(control, stateObj) {
+    if (!stateObj || stateObj.state === "unavailable") return;
+    const domain = control.entity.split(".")[0];
+    switch (control.type || "button") {
+      case "button":
+        return [domain, pressServices[domain]];
+      case "action":
+        return control.perform_action.split(".");
+      case "toggle":
+        if (domain === "lock") {
+          if (stateObj.state === "locked") return ["lock", "unlock"];
+          if (stateObj.state === "unlocked") return ["lock", "lock"];
+        } else {
+          if (stateObj.state === "on") return [domain, "turn_off"];
+          if (stateObj.state === "off") return [domain, "turn_on"];
+        }
+    }
+  }
+  function entityFeature(entity, feature, control) {
+    return { type: `custom:${featureTag}`, entity, feature, control };
+  }
+  var MultiEntityFeature = class extends HTMLElement {
+    #config;
+    #widget;
+    #hass;
+    #color;
+    #position;
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: "open" });
+      const style = document.createElement("style");
+      style.textContent = ":host { display: block; min-width: 0; }";
+      root.append(style);
+    }
+    setConfig(config) {
+      this.#config = config;
+      const widget = document.createElement(config.feature ? "hui-card-feature" : "ha-control-button");
+      if (config.feature) {
+        widget.feature = config.feature;
+        widget.context = { entity_id: config.entity };
+        widget.color = this.#color;
+        widget.position = this.#position;
+      } else {
+        const control = config.control;
+        widget.addEventListener("click", () => this.#runLegacy(widget, control));
+        if (pendingLegacyActions.has(control)) {
+          pendingLegacyActions.set(control, () => this.#updateLegacy(widget, control));
+        }
+      }
+      this.#widget?.remove();
+      this.#widget = widget;
+      this.shadowRoot.append(widget);
+      this.hass = this.#hass;
+    }
+    set hass(hass) {
+      this.#hass = hass;
+      if (!this.#widget) return;
+      if (this.#config.feature) this.#widget.hass = hass;
+      else this.#updateLegacy(this.#widget, this.#config.control);
+    }
+    set color(color) {
+      this.#color = color;
+      if (this.#config?.feature) this.#widget.color = color;
+    }
+    set position(position) {
+      this.#position = position;
+      if (this.#config?.feature) this.#widget.position = position;
+    }
+    #updateLegacy(widget, item) {
+      const state = this.#hass?.states[item.entity];
+      const active = state?.state === "on" || state?.state === "locked";
+      const name = state ? this.#hass.formatEntityName(state) : item.entity;
+      const glyph = item.type === "toggle" && (active ? item.on_icon : item.off_icon) || item.icon;
+      widget.label = item.accessible_label || item.label || name;
+      widget.disabled = pendingLegacyActions.has(item) || !state || item.type !== "more-info" && (state.state === "unavailable" || !serviceFor(item, state));
+      const label = String(glyph ? item.label ?? "" : item.label || name);
+      if (glyph && (widget.firstElementChild?.icon !== glyph || widget.textContent !== label)) {
+        const icon = document.createElement("ha-icon");
+        icon.icon = glyph;
+        widget.replaceChildren(icon, label);
+      } else if (!glyph && (widget.firstElementChild || widget.textContent !== label)) {
+        widget.textContent = label;
+      }
+    }
+    async #runLegacy(widget, item) {
+      if (widget.disabled || widget !== this.#widget) return;
+      if (item.type === "more-info") {
+        this.dispatchEvent(new CustomEvent("hass-more-info", {
+          bubbles: true,
+          composed: true,
+          detail: { entityId: item.entity }
+        }));
+        return;
+      }
+      const action = serviceFor(item, this.#hass?.states[item.entity]);
+      if (!action) return;
+      const [domain, service] = action;
+      pendingLegacyActions.set(item, () => this.#updateLegacy(widget, item));
+      widget.disabled = true;
+      try {
+        await this.#hass.callService(domain, service, item.data ?? {}, { entity_id: item.entity });
+      } catch {
+      } finally {
+        const refresh = pendingLegacyActions.get(item);
+        pendingLegacyActions.delete(item);
+        refresh();
+      }
+    }
+  };
+
+  // src/runtime/tile-renderer.ts
+  var inlineColumns = 3;
+  function createTileRenderer(Tile) {
+    return class extends Tile {
+      #sources;
+      #secondary;
+      #stateFields = [];
+      constructor() {
+        super();
+        const nativeLayout = this._featureLayout;
+        if (typeof nativeLayout !== "function") return;
+        this._featureLayout = (config) => {
+          const layout = nativeLayout.call(this, config);
+          return layout.inline.length && layout.below.length >= inlineColumns ? { ...layout, columns: inlineColumns } : layout;
+        };
+        this._featureRows = (config) => {
+          const { below, columns } = this._featureLayout(config);
+          return Math.ceil(below.length / Math.max(columns, 1));
+        };
+      }
+      configure(config) {
+        const { controls = [], states, title_entity, icon_entity, more_info_entity, ...options } = config;
+        const iconEntity = icon_entity || config.entity;
+        const stateSources = states ?? (iconEntity === config.entity ? void 0 : config.state_content === void 0 ? [{ entity: config.entity }] : [config.state_content].flat().map((attribute) => ({ entity: config.entity, attribute })));
+        const nativeState = stateSources?.length && stateSources.every(({ entity, label }) => entity === iconEntity && !label) && (stateSources.length === 1 || stateSources.every(({ attribute }) => attribute));
+        const features = (config.features ?? []).map((feature) => iconEntity === config.entity ? feature : entityFeature(config.entity, feature));
+        for (const control of controls) {
+          if (control.type === "native") {
+            features.push(...control.features.map((feature) => entityFeature(control.entity, feature)));
+          } else {
+            features.push(entityFeature(control.entity, void 0, control));
+          }
+        }
+        const nativeConfig = {
+          ...options,
+          type: "tile",
+          entity: iconEntity,
+          features,
+          features_position: featurePosition(config)
+        };
+        if (stateSources !== void 0) {
+          nativeConfig.hide_state = config.hide_state || !nativeState;
+          if (nativeState) {
+            const content = stateSources.map(({ attribute }) => attribute).filter((value) => Boolean(value));
+            nativeConfig.state_content = content.length ? content : void 0;
+          }
+        }
+        const moreInfoTarget = more_info_entity || (iconEntity !== config.entity ? config.entity : void 0);
+        if (moreInfoTarget) {
+          if (!config.tap_action) {
+            nativeConfig.tap_action = { action: "more-info", entity: moreInfoTarget };
+          }
+          for (const actionKey of ["tap_action", "hold_action", "double_tap_action"]) {
+            const action = nativeConfig[actionKey];
+            if (action?.action === "more-info" && !action.entity) {
+              nativeConfig[actionKey] = { ...action, entity: moreInfoTarget };
+            }
+          }
+        }
+        super.setConfig(nativeConfig);
+        this.#sources = {
+          title_entity: title_entity || config.entity,
+          name: config.name,
+          time_format: config.time_format,
+          alternateStates: !config.hide_state && !nativeState ? stateSources : void 0
+        };
+      }
+      willUpdate(changed) {
+        const config = this.#sources;
+        if (this.hass && this._config && config && config.title_entity !== this._config.entity) {
+          const state = this.hass.states[config.title_entity];
+          this._config.name = state ? this.hass.formatEntityName(state, config.name) : typeof config.name === "string" ? config.name : config.title_entity;
+        }
+        super.willUpdate(changed);
+      }
+      updated(changed) {
+        super.updated(changed);
+        const features = this.renderRoot.querySelector('hui-card-features[slot="features"]');
+        if (features && !features.style.getPropertyValue("--ha-card-feature-divider")) {
+          features.style.setProperty("--ha-card-feature-divider", "none");
+          features.style.setProperty("--ha-card-feature-divider-inset", "0px");
+          features.style.setProperty("--ha-card-feature-column-gap", "var(--ha-card-feature-gap, 12px)");
+        }
+        if (features) {
+          const columns = features.columns === inlineColumns ? `repeat(${inlineColumns}, minmax(0px, 1fr))` : "";
+          if (features.style.gridTemplateColumns !== columns) features.style.gridTemplateColumns = columns;
+        }
+        const sources = this.#sources?.alternateStates;
+        const info = this.renderRoot.querySelector("ha-tile-info");
+        if (!info || !sources?.length || !this.hass) return;
+        let secondary = info.querySelector(':scope > [slot="secondary"]');
+        if (secondary !== this.#secondary || !secondary) {
+          if (!secondary) {
+            secondary = document.createElement("span");
+            secondary.slot = "secondary";
+            info.append(secondary);
+          }
+          this.#secondary = secondary;
+          const content = document.createDocumentFragment();
+          this.#stateFields = sources.map(({ label, attribute }, index) => {
+            if (index) content.append(" \xB7 ");
+            if (label) content.append(`${label} `);
+            const display = document.createElement("state-display");
+            if (attribute) display.content = [attribute];
+            display.timeFormat = this.#sources.time_format;
+            content.append(display);
+            return display;
+          });
+          secondary.prepend(content);
+        }
+        this.#stateFields.forEach((display, index) => {
+          display.stateObj = this.hass.states[sources[index].entity];
+        });
+      }
+    };
+  }
+  function registerTileRenderer(Tile) {
+    if (customElements.get(rendererTag)) return;
+    customElements.define(featureTag, MultiEntityFeature);
+    customElements.define(rendererTag, createTileRenderer(Tile));
+  }
+
+  // src/visibility/dependencies.ts
+  var locationIdsByStates = /* @__PURE__ */ new WeakMap();
+  function locationIds(states) {
+    let ids = locationIdsByStates.get(states);
+    if (!ids) {
+      ids = { people: [], zones: [] };
+      for (const id of Object.keys(states)) {
+        if (id.startsWith("person.")) ids.people.push(id);
+        else if (id.startsWith("zone.")) ids.zones.push(id);
+      }
+      locationIdsByStates.set(states, ids);
+    }
+    return ids;
+  }
+  function isEntityReference(value) {
+    return isEntityId(value) && Number.isNaN(Number(value));
+  }
+  function trackLocationTarget(item, entities) {
+    const target = item.target;
+    if (!target || typeof target !== "object") return false;
+    for (const id of [target.entity_id].flat()) {
+      if (isEntityId(id) && id.startsWith("zone.")) entities.add(id);
+    }
+    return item.match_mode === "active_zone" || ["area_id", "label_id", "floor_id", "device_id"].some((key) => target[key] != null);
+  }
+  function* visibilityNodes(list, native) {
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      yield item;
+      if (Array.isArray(item.conditions)) yield* visibilityNodes(item.conditions, native);
+      else if (native && item.conditions) yield* visibilityNodes([item.conditions], native);
+    }
+  }
+  function trackEntityReferences(item, native, entities) {
+    const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
+    for (const id of refs) entities.add(id);
+    const legacy = native && !("condition" in item) && ("state" in item || "state_not" in item);
+    const comparison = legacy || native && item.condition === "state" && !("entity_id" in item) ? item.state ?? item.state_not : void 0;
+    for (const value of [item.above, item.below, comparison].flat()) {
+      if (isEntityReference(value)) entities.add(value);
+    }
+    return !refs.length && (legacy || item.condition === "state" || item.condition === "numeric_state");
+  }
+  function collectVisibilityMeta(conditions, fallbackEntity, native) {
+    const entities = /* @__PURE__ */ new Set();
+    let hasLocation = false;
+    let trackAllZones = false;
+    let entity;
+    for (const item of visibilityNodes(conditions, native)) {
+      if (item.condition === "location") {
+        hasLocation = true;
+        if (native && trackLocationTarget(item, entities)) trackAllZones = true;
+      }
+      if (item.condition === "sun") entities.add("sun.sun");
+      if (trackEntityReferences(item, native, entities)) entity = fallbackEntity;
+    }
+    if (entity) entities.add(entity);
+    return { dependencies: { entityIds: [...entities], hasLocation, trackAllZones }, entity };
+  }
+  function visibilityEntitiesChanged(dependencies, previous, hass) {
+    const changed = (id) => hass.states[id] !== previous.states[id];
+    if (dependencies.entityIds.some(changed)) return true;
+    if (!dependencies.hasLocation) return false;
+    const next = locationIds(hass.states);
+    const last = locationIds(previous.states);
+    return next.people.length !== last.people.length || next.people.some(changed) || dependencies.trackAllZones && (next.zones.length !== last.zones.length || next.zones.some(changed));
+  }
+
+  // src/visibility/observer.ts
+  function collectMediaQueries(conditions, queries) {
+    if (!Array.isArray(conditions)) return;
+    for (const item of conditions) {
+      if (!item || typeof item !== "object") continue;
+      if (item.condition === "screen" && typeof item.media_query === "string" && item.media_query) {
+        queries.add(item.media_query);
+      }
+      if (Array.isArray(item.conditions)) collectMediaQueries(item.conditions, queries);
+    }
+  }
+  function evaluateGroup(items, mode, evaluate) {
+    if (!Array.isArray(items) || !items.length) return void 0;
+    const decisive = mode === "or";
+    let unknown = false;
+    for (const item of items) {
+      const result = evaluate(item);
+      if (result === decisive) return decisive;
+      if (result === void 0) unknown = true;
+    }
+    return unknown ? void 0 : !decisive;
+  }
+  function conditionEntities(condition, contextEntity) {
+    if (condition.entity_id === null || condition.entity === null) return void 0;
+    const ids = condition.entity_id ?? condition.entity ?? contextEntity;
+    const list = Array.isArray(ids) ? ids : [ids];
+    return list.every(isEntityId) ? list : void 0;
+  }
+  function evaluateStateCondition(condition, hass, contextEntity) {
+    const positive = condition.state !== void 0;
+    const expected = positive ? condition.state : condition.state_not;
+    const values = Array.isArray(expected) ? expected : [expected];
+    if (!values.length || !values.every((value) => typeof value === "string")) return void 0;
+    return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
+      const current = hass.states[id]?.state;
+      if (current === void 0) return void 0;
+      return positive ? values.includes(current) : !values.includes(current);
+    });
+  }
+  function finiteNumber(value) {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return void 0;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : void 0;
+  }
+  function evaluateNumericCondition(condition, hass, contextEntity) {
+    if (condition.above === void 0 && condition.below === void 0) return void 0;
+    const bound = (limit) => finiteNumber(isEntityReference(limit) ? hass.states[limit]?.state : limit);
+    const above = condition.above === void 0 ? -Infinity : bound(condition.above);
+    const below = condition.below === void 0 ? Infinity : bound(condition.below);
+    if (above === void 0 || below === void 0) return void 0;
+    return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
+      const value = finiteNumber(hass.states[id]?.state);
+      return value === void 0 ? void 0 : value > above && value < below;
+    });
+  }
+  function evaluateFallbackCondition(condition, hass, contextEntity) {
+    if (!condition || typeof condition !== "object") return void 0;
+    switch (condition.condition) {
+      case "state":
+        return evaluateStateCondition(condition, hass, contextEntity);
+      case "numeric_state":
+        return evaluateNumericCondition(condition, hass, contextEntity);
+      case "user":
+        if (!hass.user?.id || !Array.isArray(condition.users) || !condition.users.length || !condition.users.every((id) => typeof id === "string" && id)) return void 0;
+        return condition.users.includes(hass.user.id);
+      case "screen":
+        return typeof condition.media_query === "string" && condition.media_query.trim() && typeof window.matchMedia === "function" ? window.matchMedia(condition.media_query).matches : void 0;
+      case "and":
+      case "or":
+      case "not": {
+        if (!Array.isArray(condition.conditions)) return void 0;
+        const mode = condition.condition === "and" ? "and" : "or";
+        const result = evaluateGroup(condition.conditions, mode, (item) => evaluateFallbackCondition(item, hass, contextEntity));
+        return condition.condition === "not" && result !== void 0 ? !result : result;
+      }
+      default:
+        return void 0;
+    }
+  }
+  function registerVisibilityObserver() {
+    const registered = customElements.get(visibilityTag);
+    if (registered) return typeof registered.prototype._conditionsVisible === "function";
+    const HuiCard = customElements.get("hui-card");
+    const Mixin = HuiCard && Object.getPrototypeOf(HuiCard);
+    if (typeof Mixin?.prototype?._conditionsVisible === "function" && typeof Mixin?.prototype?.setupConditionalListeners === "function") {
+      customElements.define(visibilityTag, class extends Mixin {
+        #hass;
+        onChange;
+        #last;
+        createRenderRoot() {
+          return this;
+        }
+        connectedCallback() {
+          super.connectedCallback();
+          this._updateVisibility();
+        }
+        set hass(hass) {
+          this.#hass = hass;
+          this.setupConditionalListeners();
+          this._updateVisibility();
+        }
+        get hass() {
+          return this.#hass;
+        }
+        configure(visibility, entityId) {
+          this._conditionContext = entityId ? { entity_id: entityId } : {};
+          this._config = { visibility };
+          this.setupConditionalListeners();
+          this._updateVisibility();
+        }
+        get visible() {
+          return this._conditionsVisible();
+        }
+        _updateVisibility() {
+          const next = this._conditionsVisible();
+          if (next === this.#last) return;
+          this.#last = next;
+          this.onChange?.(next);
+        }
+      });
+      return true;
+    }
+    customElements.define(visibilityTag, class extends HTMLElement {
+      #hass;
+      #visibility;
+      #entityId;
+      onChange;
+      #last;
+      #cleanups = [];
+      connectedCallback() {
+        this.#bindMedia();
+        this.#notify();
+      }
+      disconnectedCallback() {
+        this.#unbindMedia();
+      }
+      set hass(hass) {
+        this.#hass = hass;
+        this.#notify();
+      }
+      get hass() {
+        return this.#hass;
+      }
+      configure(visibility, entityId) {
+        this.#visibility = visibility;
+        this.#entityId = entityId;
+        if (this.isConnected) this.#bindMedia();
+        this.#notify();
+      }
+      get visible() {
+        if (!this.#visibility?.length) return true;
+        const hass = this.#hass;
+        return !!hass && this.#visibility.every((item) => evaluateFallbackCondition(item, hass, this.#entityId) === true);
+      }
+      #bindMedia() {
+        this.#unbindMedia();
+        if (typeof window.matchMedia !== "function") return;
+        const queries = /* @__PURE__ */ new Set();
+        collectMediaQueries(this.#visibility, queries);
+        for (const query of queries) {
+          const media = window.matchMedia(query);
+          const listener = () => this.#notify();
+          media.addEventListener("change", listener);
+          this.#cleanups.push(() => media.removeEventListener("change", listener));
+        }
+      }
+      #unbindMedia() {
+        for (const cleanup of this.#cleanups) cleanup();
+        this.#cleanups = [];
+      }
+      #notify() {
+        const next = this.visible;
+        if (next === this.#last) return;
+        this.#last = next;
+        this.onChange?.(next);
+      }
+    });
+    return false;
+  }
+
+  // src/multi-entity-tile.ts
+  var nativeTile;
+  function loadNativeTile() {
+    if (!nativeTile) {
+      nativeTile = (async () => {
+        if (!customElements.get("hui-tile-card")) {
+          const helpers = await window.loadCardHelpers();
+          helpers.createCardElement({ type: "tile", entity: "sun.sun" });
+        }
+        await customElements.whenDefined("hui-tile-card");
+        return customElements.get("hui-tile-card");
+      })().catch((error) => {
+        nativeTile = void 0;
+        throw error;
+      });
+    }
+    return nativeTile;
+  }
+  var commonHassKeys = [
+    "locale",
+    "language",
+    "localize",
+    "entities",
+    "devices",
+    "areas",
+    "floors",
+    "services",
+    "config",
+    "user",
+    "connected",
+    "themes",
+    "connection"
+  ];
+  var MultiEntityTile = class extends HTMLElement {
+    #config;
+    #hass;
+    #tile;
+    #preview = false;
+    #layout;
+    #entityIds = [];
+    #observers = [];
+    #visibilityByIndex = [];
+    #visibilityMask = "";
+    #visibilityDirty = false;
+    #updatingObservers = false;
+    constructor() {
+      super();
+      const root = this.attachShadow({ mode: "open" });
+      const style = document.createElement("style");
+      style.textContent = ":host { display: block; height: 100%; }";
+      root.append(style);
+      loadNativeTile().then((Tile) => {
+        registerTileRenderer(Tile);
+        this.#mountTile();
+      }).catch(() => {
+        root.append(getStrings(this.#hass).errors.tile_load);
+      });
+    }
+    static getStubConfig(hass, entities = [], fallback = []) {
+      return { entity: entities[0] || fallback[0] || Object.keys(hass?.states ?? {})[0] || "sun.sun" };
+    }
+    static async getConfigElement() {
+      const tile = await loadNativeTile();
+      if (!customElements.get("hui-card-features-editor") || !customElements.get("ha-expansion-panel")) {
+        await tile.getConfigElement();
+      }
+      if (!customElements.get(editorTag)) customElements.define(editorTag, MultiEntityTileEditor);
+      return document.createElement(editorTag);
+    }
+    setConfig(config) {
+      if (this.#config && sameConfig(config, this.#config)) return;
+      validateConfig(config, resolveLanguage(this.#hass));
+      const snapshot = structuredClone(config);
+      if (snapshot.controls) snapshot.controls = snapshot.controls.map((control) => ({ ...control }));
+      this.#config = snapshot;
+      this.#setupVisibilityObservers();
+      if (this.#tile) this.#mountTile();
+    }
+    #setupVisibilityObservers() {
+      for (const { element } of this.#observers) {
+        element.onChange = void 0;
+        element.remove();
+      }
+      this.#visibilityDirty = false;
+      this.#observers = [];
+      this.#visibilityByIndex = (this.#config?.controls ?? []).map(() => true);
+      const grouped = /* @__PURE__ */ new Map();
+      let native;
+      (this.#config?.controls ?? []).forEach((control, index) => {
+        if (!control.visibility?.length) return;
+        native ??= registerVisibilityObserver();
+        const meta = collectVisibilityMeta(control.visibility, control.entity, native);
+        const key = JSON.stringify([meta.entity, control.visibility]);
+        let group = grouped.get(key);
+        if (!group) {
+          group = { visibility: control.visibility, ...meta, indices: [] };
+          grouped.set(key, group);
+        }
+        group.indices.push(index);
+      });
+      for (const group of grouped.values()) {
+        const element = document.createElement(visibilityTag);
+        element.hidden = true;
+        this.shadowRoot.append(element);
+        element.configure(group.visibility, group.entity);
+        if (this.#hass) element.hass = this.#hass;
+        const visible = element.visible;
+        for (const index of group.indices) this.#visibilityByIndex[index] = visible;
+        element.onChange = (next) => {
+          for (const index of group.indices) this.#visibilityByIndex[index] = next;
+          this.#scheduleVisibilityRefresh();
+        };
+        this.#observers.push({ element, dependencies: group.dependencies });
+      }
+      this.#visibilityMask = this.#computeVisibilityMask();
+    }
+    #effectiveConfig(config = this.#config) {
+      if (!config || !config.controls?.length || this.#preview) return config;
+      const controls = config.controls.filter((_, index) => this.#visibilityByIndex[index] !== false);
+      return controls.length === config.controls.length ? config : { ...config, controls };
+    }
+    #computeVisibilityMask() {
+      return this.#visibilityByIndex.map((visible) => this.#preview || visible !== false ? "1" : "0").join("");
+    }
+    #scheduleVisibilityRefresh() {
+      if (this.#visibilityDirty) return;
+      this.#visibilityDirty = true;
+      if (this.#updatingObservers) return;
+      queueMicrotask(() => {
+        if (this.#visibilityDirty) this.#refreshVisibility();
+      });
+    }
+    #refreshVisibility() {
+      this.#visibilityDirty = false;
+      const nextMask = this.#computeVisibilityMask();
+      if (nextMask === this.#visibilityMask) return;
+      this.#visibilityMask = nextMask;
+      if (!this.#tile || !this.#config) return;
+      const prevGrid = this.getGridOptions();
+      this.#mountTile();
+      const nextGrid = this.getGridOptions();
+      if (nextGrid.rows !== prevGrid.rows || nextGrid.min_columns !== prevGrid.min_columns || nextGrid.columns !== prevGrid.columns) {
+        const target = this.parentElement?.tagName === "HUI-CARD" ? this.parentElement : this;
+        target.dispatchEvent(new CustomEvent("card-updated", { bubbles: true, composed: true }));
+      }
+    }
+    #mountTile() {
+      const config = this.#effectiveConfig();
+      if (config) {
+        this.#entityIds = [...new Set([
+          config.entity,
+          config.icon_entity,
+          config.title_entity,
+          config.more_info_entity,
+          ...(config.states ?? []).map(({ entity }) => entity),
+          ...(config.controls ?? []).map(({ entity }) => entity)
+        ].filter((id) => Boolean(id)))];
+      }
+      const tile = document.createElement(rendererTag);
+      tile.layout = this.#layout;
+      tile.inert = this.#preview;
+      if (config) tile.configure(config);
+      tile.hass = this.#hass;
+      if (this.#tile) this.#tile.replaceWith(tile);
+      else this.shadowRoot.append(tile);
+      this.#tile = tile;
+    }
+    getCardSize() {
+      return typeof this.#tile?.getCardSize === "function" ? this.#tile.getCardSize() : this.getGridOptions().rows;
+    }
+    getGridOptions() {
+      if (typeof this.#tile?.getGridOptions === "function") return this.#tile.getGridOptions();
+      const config = this.#effectiveConfig();
+      const inline = featurePosition(config) === "inline";
+      const features = (config?.features?.length ?? 0) + (config?.controls ?? []).reduce(
+        (total, control) => total + (control.type === "native" ? control.features.length : 1),
+        0
+      );
+      const below = inline ? Math.ceil(Math.max(0, features - 1) / inlineColumns) : features;
+      const height = 1 + Number(!!config?.vertical) + below;
+      return { columns: 6, rows: height, min_columns: config?.vertical ? 3 : inline && features ? 12 : 6, min_rows: height };
+    }
+    set layout(layout) {
+      this.#layout = layout;
+      if (this.#tile) this.#tile.layout = layout;
+    }
+    set preview(preview) {
+      const next = Boolean(preview);
+      if (next === this.#preview) return;
+      this.#preview = next;
+      if (this.#tile) this.#tile.inert = this.#preview;
+      this.#refreshVisibility();
+    }
+    get preview() {
+      return this.#preview;
+    }
+    set hass(hass) {
+      const previous = this.#hass;
+      this.#hass = hass;
+      const commonChanged = !previous || !hass || commonHassKeys.some((key) => hass[key] !== previous[key]);
+      const tile = this.#tile;
+      try {
+        for (const { element, dependencies } of this.#observers) {
+          if (commonChanged || visibilityEntitiesChanged(dependencies, previous, hass)) {
+            this.#updatingObservers = true;
+            element.hass = hass;
+          }
+        }
+      } finally {
+        const flush = this.#updatingObservers && this.#visibilityDirty;
+        this.#updatingObservers = false;
+        if (flush) this.#refreshVisibility();
+      }
+      if (tile && tile === this.#tile && (commonChanged || this.#entityIds.some((id) => hass.states[id] !== previous.states[id]))) {
+        tile.hass = hass;
+      }
     }
   };
   if (!customElements.get(tag)) {
