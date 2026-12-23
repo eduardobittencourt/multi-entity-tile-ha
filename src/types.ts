@@ -28,7 +28,9 @@ export interface VisibilityCondition {
   below?: string | number;
   users?: string[];
   media_query?: string;
-  conditions?: VisibilityCondition[];
+  conditions?: VisibilityCondition | VisibilityCondition[];
+  target?: Record<string, unknown>;
+  match_mode?: string;
   [key: string]: unknown;
 }
 export interface FeatureConfig {
@@ -166,7 +168,7 @@ export interface EditorEntry {
   visibilityEditor?: HAElement;
   loadingVisibility?: boolean;
 }
-export interface VisibilityDependencies { entityIds: string[]; hasLocation: boolean }
+export interface VisibilityDependencies { entityIds: string[]; hasLocation: boolean; trackAllZones: boolean }
 export interface VisibilityGroup {
   visibility: VisibilityCondition[];
   entity?: string;

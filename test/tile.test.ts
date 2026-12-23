@@ -912,6 +912,132 @@ test("numeric visibility distinguishes quoted decimals from entity thresholds", 
   });
 });
 
+test("native Lovelace comparisons track referenced states without changing the current entity", async () => {
+  const result = await page.evaluate(async () => {
+    window.installNativeVisibility(([root], hass, context) => {
+      const rule = [root.conditions ?? root].flat()[0];
+      const id = String(rule.entity ?? context);
+      const values = [rule.state ?? rule.state_not].flat();
+      const matches = values.some((value) => value && hass.states[value]?.state === hass.states[id]?.state);
+      return rule.state === undefined ? !matches : matches;
+    });
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const rules = [
+      { condition: "state", entity: "lock.desk", state: "sensor.compare" },
+      { condition: "and", conditions: { condition: "state", state_not: ["jammed", "sensor.compare"] } },
+      { entity: "lock.desk", state: ["sensor.compare"] },
+      { state_not: "sensor.compare" },
+      { condition: "state", entity_id: "lock.desk", state: "sensor.compare" },
+      { condition: "state", entity: "lock.desk", state: "0.5" },
+    ];
+    card.setConfig({ entity: "light.desk", controls: rules.map((rule) => ({
+      type: "more-info", entity: "lock.desk", visibility: [rule],
+    })) });
+    const hass = window.makeHass();
+    hass.states["sensor.compare"] = { entity_id: "sensor.compare", state: "locked" };
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const observers = [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")];
+    const visible = () => observers.slice(0, 4).map((observer) => observer.visible);
+    const initial = visible();
+    const next = { ...hass, states: { ...hass.states,
+      "sensor.compare": { entity_id: "sensor.compare", state: "unlocked" },
+      "0.5": { entity_id: "0.5", state: "locked" },
+    } };
+    card.hass = next;
+    const changed = visible();
+    const forwarded = observers.map((observer) => observer.hass === next);
+    card.hass = { ...next, states: { ...next.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
+    const restored = visible();
+    card.remove();
+    return { initial, changed, forwarded, restored };
+  });
+  assert.deepEqual(result, {
+    initial: [true, false, true, false], changed: [false, true, false, true],
+    forwarded: [true, true, true, true, false, false], restored: [true, false, true, false],
+  });
+});
+
+test("fallback treats entity-shaped state comparisons as literals", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    card.setConfig({ entity: "light.desk", controls: [{
+      type: "toggle", entity: "lock.desk", visibility: [{ condition: "state", state: "sensor.compare" }],
+    }] });
+    const hass = window.makeHass();
+    card.hass = hass;
+    const observer = card.shadowRoot.querySelector("multi-entity-tile-visibility")!;
+    const states = { ...hass.states, "sensor.compare": { entity_id: "sensor.compare", state: "locked" } };
+    card.hass = { ...hass, states };
+    const ignored = observer.hass === hass && !observer.visible;
+    card.hass = { ...hass, states: { ...states, "lock.desk": { entity_id: "lock.desk", state: "sensor.compare" } } };
+    return { ignored, literal: observer.visible };
+  });
+  assert.deepEqual(result, { ignored: true, literal: true });
+});
+
+test("native location targets react to zone removal, restoration and active zone changes", async () => {
+  const result = await page.evaluate(async () => {
+    window.installNativeVisibility(([root], hass) => {
+      const rule = [root.conditions ?? root].flat()[0];
+      if (!rule.target) return false;
+      // All selectors in this fixture resolve to zone.office. Another zone can become active first.
+      return !!hass.states["zone.office"] && (rule.match_mode !== "active_zone" ||
+        hass.states["zone.other"]?.attributes?.passive === true);
+    });
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const direct = { condition: "location", target: { entity_id: "zone.office" } };
+    const conditions = [
+      direct, { condition: "and", conditions: [{ ...direct, target: { entity_id: ["zone.office"] } }] },
+      ...["area_id", "label_id", "floor_id", "device_id"].map((key) => ({
+        condition: "location", target: { [key]: "work" },
+      })),
+      { ...direct, match_mode: "active_zone" },
+      { condition: "location", away: true },
+    ];
+    card.setConfig({ entity: "light.desk", controls: conditions.map((rule) => ({
+      type: "toggle", entity: "switch.desk", visibility: [rule],
+    })) });
+    const hass = window.makeHass();
+    hass.states["person.test"] = { entity_id: "person.test", state: "Office",
+      attributes: { in_zones: ["zone.other", "zone.office"] } };
+    hass.states["zone.office"] = { entity_id: "zone.office", state: "1" };
+    hass.states["zone.other"] = { entity_id: "zone.other", state: "1", attributes: { passive: true } };
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const observers = [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")];
+    const count = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!._config.features!.length;
+    const initial = count();
+    const missing = { ...hass.states };
+    delete missing["zone.office"];
+    let scans = 0;
+    const states = new Proxy(missing, {
+      ownKeys(target) { scans++; return Reflect.ownKeys(target); },
+    });
+    card.hass = { ...hass, states };
+    const removed = count();
+    card.hass = hass;
+    const restored = count();
+    const next = { ...hass, states: { ...hass.states,
+      "zone.other": { entity_id: "zone.other", state: "1", attributes: { passive: false } },
+    } };
+    card.hass = next;
+    const active = count();
+    const forwarded = observers.map((observer) => observer.hass === next);
+    const other = { ...next, states: { ...next.states, "sensor.other": { entity_id: "sensor.other", state: "1" } } };
+    card.hass = other;
+    const ignored = observers.every((observer) => observer.hass !== other);
+    card.remove();
+    return { initial, removed, restored, active, forwarded, ignored, scans };
+  });
+  assert.deepEqual(result, {
+    initial: 7, removed: 0, restored: 7, active: 6, scans: 1,
+    forwarded: [false, false, true, true, true, true, true, false], ignored: true,
+  });
+});
+
 test("native location observers track person additions, changes, replacements and removals", async () => {
   const result = await page.evaluate(async () => {
     window.installNativeVisibility(([condition], hass) => condition.condition === "location" &&

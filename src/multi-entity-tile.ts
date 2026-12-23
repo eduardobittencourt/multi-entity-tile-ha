@@ -328,54 +328,86 @@ const commonHassKeys = [
 ];
 
 // HA shares immutable state snapshots across cards. Enumerate each snapshot only once.
-const personIdsByStates = new WeakMap<HomeAssistant["states"], string[]>();
+const locationIdsByStates = new WeakMap<HomeAssistant["states"], { people: string[]; zones: string[] }>();
 
-function personIds(states: HomeAssistant["states"]) {
-  let ids = personIdsByStates.get(states);
+function locationIds(states: HomeAssistant["states"]) {
+  let ids = locationIdsByStates.get(states);
   if (!ids) {
-    ids = Object.keys(states).filter((id) => id.startsWith("person."));
-    personIdsByStates.set(states, ids);
+    ids = { people: [], zones: [] };
+    for (const id of Object.keys(states)) {
+      if (id.startsWith("person.")) ids.people.push(id);
+      else if (id.startsWith("zone.")) ids.zones.push(id);
+    }
+    locationIdsByStates.set(states, ids);
   }
   return ids;
 }
 
-function isEntityLimit(value: unknown): value is string {
+function isEntityReference(value: unknown): value is string {
   // Quoted decimals such as "0.5" also match the entity ID pattern.
   return isEntityId(value) && Number.isNaN(Number(value));
 }
 
-function collectVisibilityMeta(conditions: VisibilityCondition[], fallbackEntity: string) {
+function trackLocationTarget(item: VisibilityCondition, entities: Set<string>) {
+  const target = item.target;
+  if (!target || typeof target !== "object") return false;
+  for (const id of [target.entity_id].flat()) {
+    if (isEntityId(id) && id.startsWith("zone.")) entities.add(id);
+  }
+  // HA resolves indirect selectors through registries. Active zone selection can read other zones in in_zones.
+  return item.match_mode === "active_zone" ||
+    ["area_id", "label_id", "floor_id", "device_id"].some((key) => target[key] != null);
+}
+
+function* visibilityNodes(list: VisibilityCondition[], native: boolean): Generator<VisibilityCondition> {
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    yield item;
+    if (Array.isArray(item.conditions)) yield* visibilityNodes(item.conditions, native);
+    else if (native && item.conditions) yield* visibilityNodes([item.conditions], native);
+  }
+}
+
+function trackEntityReferences(item: VisibilityCondition, native: boolean, entities: Set<string>) {
+  const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
+  for (const id of refs) entities.add(id);
+
+  const legacy = native && !("condition" in item) && ("state" in item || "state_not" in item);
+  // Track Lovelace and legacy comparisons locally. HA subscribes to core conditions on the server.
+  const comparison = legacy || (native && item.condition === "state" && !("entity_id" in item))
+    ? item.state ?? item.state_not : undefined;
+  for (const value of [item.above, item.below, comparison].flat()) {
+    if (isEntityReference(value)) entities.add(value);
+  }
+  // A comparison reference is independent of the entity whose state is being tested.
+  return !refs.length && (legacy || item.condition === "state" || item.condition === "numeric_state");
+}
+
+function collectVisibilityMeta(conditions: VisibilityCondition[], fallbackEntity: string, native: boolean) {
   const entities = new Set<string>();
   let hasLocation = false;
-  let usesCurrentEntity = false;
-  const walk = (list: VisibilityCondition[] | undefined) => {
-    if (!Array.isArray(list)) return;
-    for (const item of list) {
-      if (!item || typeof item !== "object") continue;
-      if (item.condition === "location") hasLocation = true;
-      if (item.condition === "sun") entities.add("sun.sun");
-      const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
-      for (const id of refs) entities.add(id);
-      if (!refs.length && (item.condition === "state" || item.condition === "numeric_state")) {
-        usesCurrentEntity = true;
-        if (isEntityId(fallbackEntity)) entities.add(fallbackEntity);
-      }
-      for (const limit of [item.above, item.below]) {
-        if (isEntityLimit(limit)) entities.add(limit);
-      }
-      if (Array.isArray(item.conditions)) walk(item.conditions);
+  let trackAllZones = false;
+  let entity: string | undefined;
+  for (const item of visibilityNodes(conditions, native)) {
+    if (item.condition === "location") {
+      hasLocation = true;
+      if (native && trackLocationTarget(item, entities)) trackAllZones = true;
     }
-  };
-  walk(conditions);
-  return { dependencies: { entityIds: [...entities], hasLocation }, entity: usesCurrentEntity ? fallbackEntity : undefined };
+    if (item.condition === "sun") entities.add("sun.sun");
+    if (trackEntityReferences(item, native, entities)) entity = fallbackEntity;
+  }
+  if (entity) entities.add(entity);
+  return { dependencies: { entityIds: [...entities], hasLocation, trackAllZones }, entity };
 }
 
 function visibilityEntitiesChanged(dependencies: VisibilityDependencies, previous: HomeAssistant, hass: HomeAssistant) {
-  if (dependencies.entityIds.some((id) => hass.states[id] !== previous.states[id])) return true;
+  const changed = (id: string) => hass.states[id] !== previous.states[id];
+  if (dependencies.entityIds.some(changed)) return true;
   if (!dependencies.hasLocation) return false;
-  const ids = personIds(hass.states);
-  return ids.length !== personIds(previous.states).length ||
-    ids.some((id) => hass.states[id] !== previous.states[id]);
+  const next = locationIds(hass.states);
+  const last = locationIds(previous.states);
+  return next.people.length !== last.people.length || next.people.some(changed) ||
+    (dependencies.trackAllZones && (next.zones.length !== last.zones.length || next.zones.some(changed)));
 }
 
 function collectMediaQueries(conditions: VisibilityCondition[] | undefined, queries: Set<string>) {
@@ -432,7 +464,7 @@ function finiteNumber(value: unknown) {
 
 function evaluateNumericCondition(condition: VisibilityCondition, hass: HomeAssistant, contextEntity?: string) {
   if (condition.above === undefined && condition.below === undefined) return undefined;
-  const bound = (limit: string | number) => finiteNumber(isEntityLimit(limit) ? hass.states[limit]?.state : limit);
+  const bound = (limit: string | number) => finiteNumber(isEntityReference(limit) ? hass.states[limit]?.state : limit);
   const above = condition.above === undefined ? -Infinity : bound(condition.above);
   const below = condition.below === undefined ? Infinity : bound(condition.below);
   if (above === undefined || below === undefined) return undefined;
@@ -459,6 +491,7 @@ function evaluateFallbackCondition(condition: VisibilityCondition, hass: HomeAss
     case "and":
     case "or":
     case "not": {
+      if (!Array.isArray(condition.conditions)) return undefined;
       const mode = condition.condition === "and" ? "and" : "or";
       const result = evaluateGroup(condition.conditions, mode, (item) => evaluateFallbackCondition(item, hass, contextEntity));
       return condition.condition === "not" && result !== undefined ? !result : result;
@@ -468,8 +501,10 @@ function evaluateFallbackCondition(condition: VisibilityCondition, hass: HomeAss
   }
 }
 
+// Return whether the registered observer uses HA's native evaluator.
 function registerVisibilityObserver() {
-  if (customElements.get(visibilityTag)) return;
+  const registered = customElements.get(visibilityTag);
+  if (registered) return typeof registered.prototype._conditionsVisible === "function";
   const HuiCard = customElements.get("hui-card");
   const Mixin = HuiCard && Object.getPrototypeOf(HuiCard) as { new(): ConditionalElement };
   if (typeof Mixin?.prototype?._conditionsVisible === "function" &&
@@ -516,7 +551,7 @@ function registerVisibilityObserver() {
         this.onChange?.(next);
       }
     });
-    return;
+    return true;
   }
   customElements.define(visibilityTag, class extends HTMLElement {
     #hass: HomeAssistant | undefined;
@@ -582,6 +617,7 @@ function registerVisibilityObserver() {
       this.onChange?.(next);
     }
   });
+  return false;
 }
 
 function sameConfig(previous: unknown, next: unknown): boolean {
@@ -893,9 +929,11 @@ class MultiEntityTile extends HTMLElement {
     this.#observers = [];
     this.#visibilityByIndex = (this.#config?.controls ?? []).map(() => true);
     const grouped = new Map<string, VisibilityGroup>();
+    let native: boolean | undefined;
     (this.#config?.controls ?? []).forEach((control, index) => {
       if (!control.visibility?.length) return;
-      const meta = collectVisibilityMeta(control.visibility, control.entity);
+      native ??= registerVisibilityObserver();
+      const meta = collectVisibilityMeta(control.visibility, control.entity, native);
       const key = JSON.stringify([meta.entity, control.visibility]);
       let group = grouped.get(key);
       if (!group) {
@@ -904,22 +942,19 @@ class MultiEntityTile extends HTMLElement {
       }
       group.indices.push(index);
     });
-    if (grouped.size) {
-      registerVisibilityObserver();
-      for (const group of grouped.values()) {
-        const element = document.createElement(visibilityTag);
-        element.hidden = true;
-        this.shadowRoot!.append(element);
-        element.configure(group.visibility, group.entity);
-        if (this.#hass) element.hass = this.#hass;
-        const visible = element.visible;
-        for (const index of group.indices) this.#visibilityByIndex[index] = visible;
-        element.onChange = (next) => {
-          for (const index of group.indices) this.#visibilityByIndex[index] = next;
-          this.#scheduleVisibilityRefresh();
-        };
-        this.#observers.push({ element, dependencies: group.dependencies });
-      }
+    for (const group of grouped.values()) {
+      const element = document.createElement(visibilityTag);
+      element.hidden = true;
+      this.shadowRoot!.append(element);
+      element.configure(group.visibility, group.entity);
+      if (this.#hass) element.hass = this.#hass;
+      const visible = element.visible;
+      for (const index of group.indices) this.#visibilityByIndex[index] = visible;
+      element.onChange = (next) => {
+        for (const index of group.indices) this.#visibilityByIndex[index] = next;
+        this.#scheduleVisibilityRefresh();
+      };
+      this.#observers.push({ element, dependencies: group.dependencies });
     }
     this.#visibilityMask = this.#computeVisibilityMask();
   }

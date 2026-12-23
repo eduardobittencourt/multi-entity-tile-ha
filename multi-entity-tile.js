@@ -306,48 +306,71 @@
     "themes",
     "connection"
   ];
-  var personIdsByStates = /* @__PURE__ */ new WeakMap();
-  function personIds(states) {
-    let ids = personIdsByStates.get(states);
+  var locationIdsByStates = /* @__PURE__ */ new WeakMap();
+  function locationIds(states) {
+    let ids = locationIdsByStates.get(states);
     if (!ids) {
-      ids = Object.keys(states).filter((id) => id.startsWith("person."));
-      personIdsByStates.set(states, ids);
+      ids = { people: [], zones: [] };
+      for (const id of Object.keys(states)) {
+        if (id.startsWith("person.")) ids.people.push(id);
+        else if (id.startsWith("zone.")) ids.zones.push(id);
+      }
+      locationIdsByStates.set(states, ids);
     }
     return ids;
   }
-  function isEntityLimit(value) {
+  function isEntityReference(value) {
     return isEntityId(value) && Number.isNaN(Number(value));
   }
-  function collectVisibilityMeta(conditions, fallbackEntity) {
+  function trackLocationTarget(item, entities) {
+    const target = item.target;
+    if (!target || typeof target !== "object") return false;
+    for (const id of [target.entity_id].flat()) {
+      if (isEntityId(id) && id.startsWith("zone.")) entities.add(id);
+    }
+    return item.match_mode === "active_zone" || ["area_id", "label_id", "floor_id", "device_id"].some((key) => target[key] != null);
+  }
+  function* visibilityNodes(list, native) {
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      yield item;
+      if (Array.isArray(item.conditions)) yield* visibilityNodes(item.conditions, native);
+      else if (native && item.conditions) yield* visibilityNodes([item.conditions], native);
+    }
+  }
+  function trackEntityReferences(item, native, entities) {
+    const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
+    for (const id of refs) entities.add(id);
+    const legacy = native && !("condition" in item) && ("state" in item || "state_not" in item);
+    const comparison = legacy || native && item.condition === "state" && !("entity_id" in item) ? item.state ?? item.state_not : void 0;
+    for (const value of [item.above, item.below, comparison].flat()) {
+      if (isEntityReference(value)) entities.add(value);
+    }
+    return !refs.length && (legacy || item.condition === "state" || item.condition === "numeric_state");
+  }
+  function collectVisibilityMeta(conditions, fallbackEntity, native) {
     const entities = /* @__PURE__ */ new Set();
     let hasLocation = false;
-    let usesCurrentEntity = false;
-    const walk = (list) => {
-      if (!Array.isArray(list)) return;
-      for (const item of list) {
-        if (!item || typeof item !== "object") continue;
-        if (item.condition === "location") hasLocation = true;
-        if (item.condition === "sun") entities.add("sun.sun");
-        const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
-        for (const id of refs) entities.add(id);
-        if (!refs.length && (item.condition === "state" || item.condition === "numeric_state")) {
-          usesCurrentEntity = true;
-          if (isEntityId(fallbackEntity)) entities.add(fallbackEntity);
-        }
-        for (const limit of [item.above, item.below]) {
-          if (isEntityLimit(limit)) entities.add(limit);
-        }
-        if (Array.isArray(item.conditions)) walk(item.conditions);
+    let trackAllZones = false;
+    let entity;
+    for (const item of visibilityNodes(conditions, native)) {
+      if (item.condition === "location") {
+        hasLocation = true;
+        if (native && trackLocationTarget(item, entities)) trackAllZones = true;
       }
-    };
-    walk(conditions);
-    return { dependencies: { entityIds: [...entities], hasLocation }, entity: usesCurrentEntity ? fallbackEntity : void 0 };
+      if (item.condition === "sun") entities.add("sun.sun");
+      if (trackEntityReferences(item, native, entities)) entity = fallbackEntity;
+    }
+    if (entity) entities.add(entity);
+    return { dependencies: { entityIds: [...entities], hasLocation, trackAllZones }, entity };
   }
   function visibilityEntitiesChanged(dependencies, previous, hass) {
-    if (dependencies.entityIds.some((id) => hass.states[id] !== previous.states[id])) return true;
+    const changed = (id) => hass.states[id] !== previous.states[id];
+    if (dependencies.entityIds.some(changed)) return true;
     if (!dependencies.hasLocation) return false;
-    const ids = personIds(hass.states);
-    return ids.length !== personIds(previous.states).length || ids.some((id) => hass.states[id] !== previous.states[id]);
+    const next = locationIds(hass.states);
+    const last = locationIds(previous.states);
+    return next.people.length !== last.people.length || next.people.some(changed) || dependencies.trackAllZones && (next.zones.length !== last.zones.length || next.zones.some(changed));
   }
   function collectMediaQueries(conditions, queries) {
     if (!Array.isArray(conditions)) return;
@@ -394,7 +417,7 @@
   }
   function evaluateNumericCondition(condition, hass, contextEntity) {
     if (condition.above === void 0 && condition.below === void 0) return void 0;
-    const bound = (limit) => finiteNumber(isEntityLimit(limit) ? hass.states[limit]?.state : limit);
+    const bound = (limit) => finiteNumber(isEntityReference(limit) ? hass.states[limit]?.state : limit);
     const above = condition.above === void 0 ? -Infinity : bound(condition.above);
     const below = condition.below === void 0 ? Infinity : bound(condition.below);
     if (above === void 0 || below === void 0) return void 0;
@@ -418,6 +441,7 @@
       case "and":
       case "or":
       case "not": {
+        if (!Array.isArray(condition.conditions)) return void 0;
         const mode = condition.condition === "and" ? "and" : "or";
         const result = evaluateGroup(condition.conditions, mode, (item) => evaluateFallbackCondition(item, hass, contextEntity));
         return condition.condition === "not" && result !== void 0 ? !result : result;
@@ -427,7 +451,8 @@
     }
   }
   function registerVisibilityObserver() {
-    if (customElements.get(visibilityTag)) return;
+    const registered = customElements.get(visibilityTag);
+    if (registered) return typeof registered.prototype._conditionsVisible === "function";
     const HuiCard = customElements.get("hui-card");
     const Mixin = HuiCard && Object.getPrototypeOf(HuiCard);
     if (typeof Mixin?.prototype?._conditionsVisible === "function" && typeof Mixin?.prototype?.setupConditionalListeners === "function") {
@@ -466,7 +491,7 @@
           this.onChange?.(next);
         }
       });
-      return;
+      return true;
     }
     customElements.define(visibilityTag, class extends HTMLElement {
       #hass;
@@ -523,6 +548,7 @@
         this.onChange?.(next);
       }
     });
+    return false;
   }
   function sameConfig(previous, next) {
     if (previous === next) return true;
@@ -798,9 +824,11 @@
       this.#observers = [];
       this.#visibilityByIndex = (this.#config?.controls ?? []).map(() => true);
       const grouped = /* @__PURE__ */ new Map();
+      let native;
       (this.#config?.controls ?? []).forEach((control, index) => {
         if (!control.visibility?.length) return;
-        const meta = collectVisibilityMeta(control.visibility, control.entity);
+        native ??= registerVisibilityObserver();
+        const meta = collectVisibilityMeta(control.visibility, control.entity, native);
         const key = JSON.stringify([meta.entity, control.visibility]);
         let group = grouped.get(key);
         if (!group) {
@@ -809,22 +837,19 @@
         }
         group.indices.push(index);
       });
-      if (grouped.size) {
-        registerVisibilityObserver();
-        for (const group of grouped.values()) {
-          const element = document.createElement(visibilityTag);
-          element.hidden = true;
-          this.shadowRoot.append(element);
-          element.configure(group.visibility, group.entity);
-          if (this.#hass) element.hass = this.#hass;
-          const visible = element.visible;
-          for (const index of group.indices) this.#visibilityByIndex[index] = visible;
-          element.onChange = (next) => {
-            for (const index of group.indices) this.#visibilityByIndex[index] = next;
-            this.#scheduleVisibilityRefresh();
-          };
-          this.#observers.push({ element, dependencies: group.dependencies });
-        }
+      for (const group of grouped.values()) {
+        const element = document.createElement(visibilityTag);
+        element.hidden = true;
+        this.shadowRoot.append(element);
+        element.configure(group.visibility, group.entity);
+        if (this.#hass) element.hass = this.#hass;
+        const visible = element.visible;
+        for (const index of group.indices) this.#visibilityByIndex[index] = visible;
+        element.onChange = (next) => {
+          for (const index of group.indices) this.#visibilityByIndex[index] = next;
+          this.#scheduleVisibilityRefresh();
+        };
+        this.#observers.push({ element, dependencies: group.dependencies });
       }
       this.#visibilityMask = this.#computeVisibilityMask();
     }
