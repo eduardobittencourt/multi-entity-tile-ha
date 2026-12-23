@@ -306,41 +306,71 @@
     "themes",
     "connection"
   ];
-  var personIdsByStates = /* @__PURE__ */ new WeakMap();
-  function personIds(states) {
-    let ids = personIdsByStates.get(states);
+  var locationIdsByStates = /* @__PURE__ */ new WeakMap();
+  function locationIds(states) {
+    let ids = locationIdsByStates.get(states);
     if (!ids) {
-      ids = Object.keys(states).filter((id) => id.startsWith("person."));
-      personIdsByStates.set(states, ids);
+      ids = { people: [], zones: [] };
+      for (const id of Object.keys(states)) {
+        if (id.startsWith("person.")) ids.people.push(id);
+        else if (id.startsWith("zone.")) ids.zones.push(id);
+      }
+      locationIdsByStates.set(states, ids);
     }
     return ids;
   }
-  function isEntityLimit(value) {
+  function isEntityReference(value) {
     return isEntityId(value) && Number.isNaN(Number(value));
   }
-  function collectVisibilityMeta(conditions, fallbackEntity, entities) {
+  function trackLocationTarget(item, entities) {
+    const target = item.target;
+    if (!target || typeof target !== "object") return false;
+    for (const id of [target.entity_id].flat()) {
+      if (isEntityId(id) && id.startsWith("zone.")) entities.add(id);
+    }
+    return item.match_mode === "active_zone" || ["area_id", "label_id", "floor_id", "device_id"].some((key) => target[key] != null);
+  }
+  function* visibilityNodes(list, native) {
+    for (const item of list) {
+      if (!item || typeof item !== "object") continue;
+      yield item;
+      if (Array.isArray(item.conditions)) yield* visibilityNodes(item.conditions, native);
+      else if (native && item.conditions) yield* visibilityNodes([item.conditions], native);
+    }
+  }
+  function trackEntityReferences(item, native, entities) {
+    const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
+    for (const id of refs) entities.add(id);
+    const legacy = native && !("condition" in item) && ("state" in item || "state_not" in item);
+    const comparison = legacy || native && item.condition === "state" && !("entity_id" in item) ? item.state ?? item.state_not : void 0;
+    for (const value of [item.above, item.below, comparison].flat()) {
+      if (isEntityReference(value)) entities.add(value);
+    }
+    return !refs.length && (legacy || item.condition === "state" || item.condition === "numeric_state");
+  }
+  function collectVisibilityMeta(conditions, fallbackEntity, native) {
+    const entities = /* @__PURE__ */ new Set();
     let hasLocation = false;
-    let usesCurrentEntity = false;
-    const walk = (list) => {
-      if (!Array.isArray(list)) return;
-      for (const item of list) {
-        if (!item || typeof item !== "object") continue;
-        if (item.condition === "location") hasLocation = true;
-        if (item.condition === "sun") entities.add("sun.sun");
-        const refs = [item.entity_id, item.entity, item.zone].flat().filter(isEntityId);
-        for (const id of refs) entities.add(id);
-        if (!refs.length && (item.condition === "state" || item.condition === "numeric_state")) {
-          usesCurrentEntity = true;
-          if (isEntityId(fallbackEntity)) entities.add(fallbackEntity);
-        }
-        for (const limit of [item.above, item.below]) {
-          if (isEntityLimit(limit)) entities.add(limit);
-        }
-        if (Array.isArray(item.conditions)) walk(item.conditions);
+    let trackAllZones = false;
+    let entity;
+    for (const item of visibilityNodes(conditions, native)) {
+      if (item.condition === "location") {
+        hasLocation = true;
+        if (native && trackLocationTarget(item, entities)) trackAllZones = true;
       }
-    };
-    walk(conditions);
-    return { hasLocation, usesCurrentEntity };
+      if (item.condition === "sun") entities.add("sun.sun");
+      if (trackEntityReferences(item, native, entities)) entity = fallbackEntity;
+    }
+    if (entity) entities.add(entity);
+    return { dependencies: { entityIds: [...entities], hasLocation, trackAllZones }, entity };
+  }
+  function visibilityEntitiesChanged(dependencies, previous, hass) {
+    const changed = (id) => hass.states[id] !== previous.states[id];
+    if (dependencies.entityIds.some(changed)) return true;
+    if (!dependencies.hasLocation) return false;
+    const next = locationIds(hass.states);
+    const last = locationIds(previous.states);
+    return next.people.length !== last.people.length || next.people.some(changed) || dependencies.trackAllZones && (next.zones.length !== last.zones.length || next.zones.some(changed));
   }
   function collectMediaQueries(conditions, queries) {
     if (!Array.isArray(conditions)) return;
@@ -387,7 +417,7 @@
   }
   function evaluateNumericCondition(condition, hass, contextEntity) {
     if (condition.above === void 0 && condition.below === void 0) return void 0;
-    const bound = (limit) => finiteNumber(isEntityLimit(limit) ? hass.states[limit]?.state : limit);
+    const bound = (limit) => finiteNumber(isEntityReference(limit) ? hass.states[limit]?.state : limit);
     const above = condition.above === void 0 ? -Infinity : bound(condition.above);
     const below = condition.below === void 0 ? Infinity : bound(condition.below);
     if (above === void 0 || below === void 0) return void 0;
@@ -411,6 +441,7 @@
       case "and":
       case "or":
       case "not": {
+        if (!Array.isArray(condition.conditions)) return void 0;
         const mode = condition.condition === "and" ? "and" : "or";
         const result = evaluateGroup(condition.conditions, mode, (item) => evaluateFallbackCondition(item, hass, contextEntity));
         return condition.condition === "not" && result !== void 0 ? !result : result;
@@ -420,13 +451,14 @@
     }
   }
   function registerVisibilityObserver() {
-    if (customElements.get(visibilityTag)) return;
+    const registered = customElements.get(visibilityTag);
+    if (registered) return typeof registered.prototype._conditionsVisible === "function";
     const HuiCard = customElements.get("hui-card");
     const Mixin = HuiCard && Object.getPrototypeOf(HuiCard);
     if (typeof Mixin?.prototype?._conditionsVisible === "function" && typeof Mixin?.prototype?.setupConditionalListeners === "function") {
       customElements.define(visibilityTag, class extends Mixin {
         #hass;
-        #onChange;
+        onChange;
         #last;
         createRenderRoot() {
           return this;
@@ -434,10 +466,6 @@
         connectedCallback() {
           super.connectedCallback();
           this._updateVisibility();
-        }
-        set onChange(fn) {
-          this.#last = this.visible;
-          this.#onChange = fn;
         }
         set hass(hass) {
           this.#hass = hass;
@@ -460,16 +488,16 @@
           const next = this._conditionsVisible();
           if (next === this.#last) return;
           this.#last = next;
-          this.#onChange?.(next);
+          this.onChange?.(next);
         }
       });
-      return;
+      return true;
     }
     customElements.define(visibilityTag, class extends HTMLElement {
       #hass;
       #visibility;
       #entityId;
-      #onChange;
+      onChange;
       #last;
       #cleanups = [];
       connectedCallback() {
@@ -478,10 +506,6 @@
       }
       disconnectedCallback() {
         this.#unbindMedia();
-      }
-      set onChange(fn) {
-        this.#last = this.visible;
-        this.#onChange = fn;
       }
       set hass(hass) {
         this.#hass = hass;
@@ -521,9 +545,10 @@
         const next = this.visible;
         if (next === this.#last) return;
         this.#last = next;
-        this.#onChange?.(next);
+        this.onChange?.(next);
       }
     });
+    return false;
   }
   function sameConfig(previous, next) {
     if (previous === next) return true;
@@ -752,12 +777,11 @@
     #preview = false;
     #layout;
     #entityIds = [];
-    #visibilityEntityIds = [];
-    #hasLocationVisibility = false;
     #observers = [];
     #visibilityByIndex = [];
     #visibilityMask = "";
-    #refreshQueued = false;
+    #visibilityDirty = false;
+    #updatingObservers = false;
     constructor() {
       super();
       const root = this.attachShadow({ mode: "open" });
@@ -788,51 +812,44 @@
       const snapshot = structuredClone(config);
       if (snapshot.controls) snapshot.controls = snapshot.controls.map((control) => ({ ...control }));
       this.#config = snapshot;
-      this.#entityIds = [...new Set([
-        snapshot.entity,
-        snapshot.icon_entity,
-        snapshot.title_entity,
-        snapshot.more_info_entity,
-        ...(snapshot.states ?? []).map(({ entity }) => entity),
-        ...(snapshot.controls ?? []).map(({ entity }) => entity)
-      ].filter((id) => Boolean(id)))];
       this.#setupVisibilityObservers();
-      if (this.#tile) this.#mountTile(this.#effectiveConfig());
+      if (this.#tile) this.#mountTile();
     }
     #setupVisibilityObservers() {
-      for (const observer of this.#observers) observer.element.remove();
+      for (const { element } of this.#observers) {
+        element.onChange = void 0;
+        element.remove();
+      }
+      this.#visibilityDirty = false;
       this.#observers = [];
       this.#visibilityByIndex = (this.#config?.controls ?? []).map(() => true);
-      const visibilityEntities = /* @__PURE__ */ new Set();
-      let hasLocation = false;
       const grouped = /* @__PURE__ */ new Map();
+      let native;
       (this.#config?.controls ?? []).forEach((control, index) => {
         if (!control.visibility?.length) return;
-        const meta = collectVisibilityMeta(control.visibility, control.entity, visibilityEntities);
-        if (meta.hasLocation) hasLocation = true;
-        const key = JSON.stringify([meta.usesCurrentEntity ? control.entity : null, control.visibility]);
+        native ??= registerVisibilityObserver();
+        const meta = collectVisibilityMeta(control.visibility, control.entity, native);
+        const key = JSON.stringify([meta.entity, control.visibility]);
         let group = grouped.get(key);
         if (!group) {
-          group = { visibility: control.visibility, entity: meta.usesCurrentEntity ? control.entity : void 0, indices: [] };
+          group = { visibility: control.visibility, ...meta, indices: [] };
           grouped.set(key, group);
         }
         group.indices.push(index);
       });
-      this.#visibilityEntityIds = [...visibilityEntities];
-      this.#hasLocationVisibility = hasLocation;
-      if (grouped.size) {
-        registerVisibilityObserver();
-        for (const group of grouped.values()) {
-          const element = document.createElement(visibilityTag);
-          element.hidden = true;
-          this.shadowRoot.append(element);
-          element.configure(group.visibility, group.entity);
-          if (this.#hass) element.hass = this.#hass;
-          const visible = element.visible;
-          for (const index of group.indices) this.#visibilityByIndex[index] = visible;
-          element.onChange = () => this.#scheduleVisibilityRefresh();
-          this.#observers.push({ element, indices: group.indices });
-        }
+      for (const group of grouped.values()) {
+        const element = document.createElement(visibilityTag);
+        element.hidden = true;
+        this.shadowRoot.append(element);
+        element.configure(group.visibility, group.entity);
+        if (this.#hass) element.hass = this.#hass;
+        const visible = element.visible;
+        for (const index of group.indices) this.#visibilityByIndex[index] = visible;
+        element.onChange = (next) => {
+          for (const index of group.indices) this.#visibilityByIndex[index] = next;
+          this.#scheduleVisibilityRefresh();
+        };
+        this.#observers.push({ element, dependencies: group.dependencies });
       }
       this.#visibilityMask = this.#computeVisibilityMask();
     }
@@ -845,18 +862,15 @@
       return this.#visibilityByIndex.map((visible) => this.#preview || visible !== false ? "1" : "0").join("");
     }
     #scheduleVisibilityRefresh() {
-      if (this.#refreshQueued) return;
-      this.#refreshQueued = true;
+      if (this.#visibilityDirty) return;
+      this.#visibilityDirty = true;
+      if (this.#updatingObservers) return;
       queueMicrotask(() => {
-        this.#refreshQueued = false;
-        this.#refreshVisibility();
+        if (this.#visibilityDirty) this.#refreshVisibility();
       });
     }
     #refreshVisibility() {
-      for (const { element, indices } of this.#observers) {
-        const visible = element.visible;
-        for (const index of indices) this.#visibilityByIndex[index] = visible;
-      }
+      this.#visibilityDirty = false;
       const nextMask = this.#computeVisibilityMask();
       if (nextMask === this.#visibilityMask) return;
       this.#visibilityMask = nextMask;
@@ -869,7 +883,18 @@
         target.dispatchEvent(new CustomEvent("card-updated", { bubbles: true, composed: true }));
       }
     }
-    #mountTile(config = this.#effectiveConfig()) {
+    #mountTile() {
+      const config = this.#effectiveConfig();
+      if (config) {
+        this.#entityIds = [...new Set([
+          config.entity,
+          config.icon_entity,
+          config.title_entity,
+          config.more_info_entity,
+          ...(config.states ?? []).map(({ entity }) => entity),
+          ...(config.controls ?? []).map(({ entity }) => entity)
+        ].filter((id) => Boolean(id)))];
+      }
       const tile = document.createElement(rendererTag);
       tile.layout = this.#layout;
       tile.inert = this.#preview;
@@ -908,24 +933,25 @@
     get preview() {
       return this.#preview;
     }
-    #visibilityEntitiesChanged(previous, hass) {
-      if (this.#visibilityEntityIds.some((id) => hass.states[id] !== previous.states[id])) return true;
-      if (!this.#hasLocationVisibility) return false;
-      const ids = personIds(hass.states);
-      return ids.length !== personIds(previous.states).length || ids.some((id) => hass.states[id] !== previous.states[id]);
-    }
     set hass(hass) {
       const previous = this.#hass;
       this.#hass = hass;
       const commonChanged = !previous || !hass || commonHassKeys.some((key) => hass[key] !== previous[key]);
-      if (this.#observers.length && (commonChanged || this.#visibilityEntitiesChanged(previous, hass))) {
-        for (const { element } of this.#observers) element.hass = hass;
-        this.#refreshVisibility();
+      const tile = this.#tile;
+      try {
+        for (const { element, dependencies } of this.#observers) {
+          if (commonChanged || visibilityEntitiesChanged(dependencies, previous, hass)) {
+            this.#updatingObservers = true;
+            element.hass = hass;
+          }
+        }
+      } finally {
+        const flush = this.#updatingObservers && this.#visibilityDirty;
+        this.#updatingObservers = false;
+        if (flush) this.#refreshVisibility();
       }
-      if (!this.#tile) return;
-      const tilePrevious = this.#tile.hass;
-      if (!tilePrevious || !hass || commonHassKeys.some((key) => hass[key] !== tilePrevious[key]) || this.#entityIds.some((id) => hass.states[id] !== tilePrevious.states[id])) {
-        this.#tile.hass = hass;
+      if (tile && tile === this.#tile && (commonChanged || this.#entityIds.some((id) => hass.states[id] !== previous.states[id]))) {
+        tile.hass = hass;
       }
     }
   };
@@ -1198,8 +1224,9 @@
     else target.row.after(entry.row);
     return true;
   }
-  var editorTemplate = document.createElement("template");
-  editorTemplate.innerHTML = `
+  function createEditorTemplates() {
+    const editorTemplate = document.createElement("template");
+    editorTemplate.innerHTML = `
   <style>
     :host { display: block; }
     [hidden] { display: none !important; }
@@ -1330,8 +1357,8 @@
     <div class="sub-body"></div>
   </div>
 `;
-  var rowTemplate = document.createElement("template");
-  rowTemplate.innerHTML = `
+    const rowTemplate = document.createElement("template");
+    rowTemplate.innerHTML = `
   <div class="feature">
     <button type="button" class="handle">
       <ha-icon icon="mdi:drag-horizontal-variant" aria-hidden="true"></ha-icon>
@@ -1350,15 +1377,15 @@
     </ha-icon-button>
   </div>
 `;
-  var stateDetailTemplate = document.createElement("template");
-  stateDetailTemplate.innerHTML = `
+    const stateDetailTemplate = document.createElement("template");
+    stateDetailTemplate.innerHTML = `
   <div class="state-detail">
     <ha-form></ha-form>
     <div class="hint" role="status" hidden></div>
   </div>
 `;
-  var detailTemplate = document.createElement("template");
-  detailTemplate.innerHTML = `
+    const detailTemplate = document.createElement("template");
+    detailTemplate.innerHTML = `
   <div class="control-detail">
     <ha-form></ha-form>
     <ha-expansion-panel class="visibility" outlined>
@@ -1369,7 +1396,14 @@
     <div class="hint" role="status" hidden></div>
   </div>
 `;
+    return { editorTemplate, rowTemplate, stateDetailTemplate, detailTemplate };
+  }
+  var editorTemplates;
   var MultiEntityTileEditor = class extends HTMLElement {
+    get #templates() {
+      editorTemplates ??= createEditorTemplates();
+      return editorTemplates;
+    }
     #hass;
     #lang = resolveLanguage();
     #config;
@@ -1392,7 +1426,7 @@
     constructor() {
       super();
       const root = this.attachShadow({ mode: "open" });
-      root.append(document.importNode(editorTemplate.content, true));
+      root.append(document.importNode(this.#templates.editorTemplate.content, true));
       this.#mainView = requiredElement(root, ".main-view");
       this.#subView = requiredElement(root, ".sub-view");
       this.#backButton = requiredElement(root, ".back-button");
@@ -1641,8 +1675,8 @@
       list.append(row);
     }
     #appendState(config, committed) {
-      const row = document.importNode(rowTemplate.content.firstElementChild, true);
-      const detail = document.importNode(stateDetailTemplate.content.firstElementChild, true);
+      const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild, true);
+      const detail = document.importNode(this.#templates.stateDetailTemplate.content.firstElementChild, true);
       const form = requiredElement(detail, "ha-form");
       const entry = { row, detail, form, committed: committed ? { ...config } : void 0 };
       form.hass = this.#hass;
@@ -1712,8 +1746,8 @@
       this.#publish({ ...this.#config, states }, { preserveFormDraft: !this.#hint.hidden });
     }
     #appendControl(config, committed) {
-      const row = document.importNode(rowTemplate.content.firstElementChild, true);
-      const detail = document.importNode(detailTemplate.content.firstElementChild, true);
+      const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild, true);
+      const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild, true);
       const form = requiredElement(detail, "ha-form");
       const kind = config.type || "button";
       const entry = { row, detail, form, kind, committed: committed ? config : void 0 };
