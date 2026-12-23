@@ -41,8 +41,11 @@ entire instance. `MultiEntityTile`:
 1. Tracks only the declared entity IDs (`entity`, `icon_entity`,
    `title_entity`, `more_info_entity`, `states`, and `controls`) plus entities
    referenced by `visibility` conditions (`entity_id`, `entity`, `zone`,
-   `above`, `below`, `sun.sun` when a `sun` condition is present, and
-   `person.*` only when a `location` condition is present).
+   entity references in `above` and `below`, `sun.sun` when a `sun` condition
+   is present, and `person.*` only when a `location` condition is present).
+   Quoted decimal thresholds are numeric literals. Cards with `location`
+   conditions share a weakly cached list of person IDs per `hass.states`
+   snapshot to detect additions, changes, and removals.
 2. Compares shared formatting/context keys (`locale`, `language`, `localize`,
    `entities`, `devices`, `areas`, `floors`, `services`, `config`, `user`,
    `connected`, `themes`, `connection`) and tracked entity references.
