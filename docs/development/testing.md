@@ -36,9 +36,14 @@ npm run test:coverage
   synthetic Home Assistant custom element fixtures (`test/tile-fixture.ts`) in
   headless Chromium. Tests and build tools run directly on Node.js 24 using
   native type stripping; `tsc` performs the separate type check.
+- The invalid state and control examples in `test/tile.test.ts` exercise
+  both checks. Each `@ts-expect-error` must correspond to a compile-time error
+  during `npm run check`, and the built card must reject the same input in
+  Chromium during `npm test`.
 - `npm run test:coverage` runs the same suite with Chromium V8 JS coverage
   enabled and writes `coverage/lcov.info` via `test/coverage.ts` for
-  SonarQube Cloud, mapped back to the TypeScript sources using source maps.
+  SonarQube Cloud. The suite verifies that the report lists every TypeScript
+  module in the card's source map.
 - `test/coverage.test.ts` checks source-map coverage for bundles containing
   multiple TypeScript files and rejects reports without matching browser data.
 

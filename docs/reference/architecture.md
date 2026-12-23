@@ -2,17 +2,41 @@
 
 [Documentation index](../README.md)
 
-`src/multi-entity-tile.ts` contains the card implementation, with explicit
-configuration and Home Assistant frontend contracts in `src/types.ts`. The
-project uses strict TypeScript for application code, browser fixtures, regression
-tests, and build/coverage tools. These contracts describe only the frontend
-surface used here; they do not replace runtime validation of saved YAML.
+## Source modules
+
+The project uses strict TypeScript for the card, browser fixtures, regression
+tests, and build and coverage tools. The entry point coordinates the modules
+below. Modules share custom element names through `src/tags.ts` and have no
+runtime imports from the entry point.
+
+| Source under `src/` | Responsibility |
+| --- | --- |
+| `multi-entity-tile.ts` | Public card registration, native Tile loading, update filtering, observer grouping and renderer lifecycle. |
+| `config.ts` | Saved YAML and editor validation, configuration comparison and feature placement defaults. |
+| `runtime/tile-renderer.ts` | Native Tile subclass, state displays and layout hooks. |
+| `runtime/feature.ts` | Feature wrapper, legacy controls and pending service calls. |
+| `visibility/dependencies.ts` | Condition references, location cache and dependency checks. |
+| `visibility/observer.ts` | Native conditional mixin, fallback evaluator and media query listeners. |
+| `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation and feature support checks. |
+| `editor/schema.ts` and `editor/templates.ts` | Form schemas and data, static markup and template element lookup. |
+| `localization.ts` | English and Brazilian Portuguese strings and Home Assistant label lookups. |
+| `types.ts` | Configuration, editor and Home Assistant frontend contracts. |
+
+`CardConfig` describes validated configurations. Each displayed state has
+its own `StateConfig`. Each `ControlConfig` is either a native control with
+at least one feature or a legacy control. An omitted type selects `button`,
+and `action` requires `perform_action`. The editor keeps incomplete form values
+in `FormDraft` and stores the last committed state or control separately.
+Both the card and editor validate incoming YAML at runtime. The editor
+validates again before emitting `config-changed`.
+
+## Distribution and custom elements
 
 `npm run build` bundles the card with esbuild into the tracked,
 self-contained `multi-entity-tile.js`. Type-only imports disappear from this
 artifact, which has no runtime imports or dependencies and retains the HACS
 filename and resource URL. Source maps are generated locally for coverage and
-are not required by Home Assistant. The card registers five custom elements:
+are not required by Home Assistant. The card registers five custom elements.
 
 - `multi-entity-tile` (`MultiEntityTile`): public Lovelace card element. Owns
   configuration validation, selective `hass` update filtering, per-control
@@ -31,7 +55,7 @@ are not required by Home Assistant. The card registers five custom elements:
   present, falling back to a self-contained evaluator when unavailable.
 - `multi-entity-tile-editor` (`MultiEntityTileEditor`): visual editor using
   Home Assistant's `ha-form`, `ha-sortable`, `hui-card-features-editor`, and
-  `hui-card-visibility-editor`. The same module includes the editor code, but
+  `hui-card-visibility-editor`. The bundle includes the editor code and
   registers the editor on demand. The first editor creates its static HTML
   templates, and all editor instances clone their contents.
 

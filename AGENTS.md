@@ -6,13 +6,16 @@ validation commands. Use [docs/README.md](docs/README.md) to find user guides
 and technical references. Use English for public code comments, documentation,
 and review feedback.
 
-- The product is authored in `src/multi-entity-tile.ts` and distributed as the
-  generated `multi-entity-tile.js` for Home Assistant and HACS (`category: plugin`).
+- The TypeScript modules in `src/` use `src/multi-entity-tile.ts` as their
+  entry point. See [architecture](docs/reference/architecture.md) for module
+  boundaries. The card ships as the generated `multi-entity-tile.js` for Home
+  Assistant and HACS (`category: plugin`).
   Run `npm run build` after source changes; never edit the generated file. Keep
   runtime dependencies at zero and TypeScript strict mode enabled.
 - Preserve the native Home Assistant Tile rendering and styling through the
-  isolated adapter in `createTileRenderer`. Minimize reliance on internal Tile
-  properties and cover adapter contracts with regression tests.
+  isolated `createTileRenderer` adapter in `src/runtime/tile-renderer.ts`.
+  Minimize reliance on internal Tile properties and cover adapter contracts
+  with regression tests.
 - Preserve backward compatibility for saved YAML configurations, including
   legacy controls (`button`, `toggle`, `action`, `more-info`) and per-control
   `visibility` conditions.
@@ -21,7 +24,7 @@ and review feedback.
 - Keep user-supplied values out of `innerHTML` and unsafe sinks; construct
   dynamic nodes with DOM APIs and `textContent`.
 - Keep English as the primary UI/error language and maintain `pt-BR`
-  localization in `translations` whenever user-facing strings change.
+  localization in `src/localization.ts` whenever user-facing strings change.
 - Use synthetic HA component fixtures in `test/` for automated tests; CI must
   not require a live Home Assistant instance. Record live-HA checks separately.
 - Run `npm run check` and `npm test` (or `npm run test:coverage`) and fix
