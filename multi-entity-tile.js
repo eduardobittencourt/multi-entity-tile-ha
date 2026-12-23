@@ -371,7 +371,6 @@
   }
   function evaluateStateCondition(condition, hass, contextEntity) {
     const positive = condition.state !== void 0;
-    if (positive && condition.state_not !== void 0) return void 0;
     const expected = positive ? condition.state : condition.state_not;
     const values = Array.isArray(expected) ? expected : [expected];
     if (!values.length || !values.every((value) => typeof value === "string")) return void 0;

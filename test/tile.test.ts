@@ -637,6 +637,30 @@ test("fallback only shows determinate results through nested groups, except in p
   assert.deepEqual(result.restored, result.normal);
 });
 
+test("fallback preserves state precedence over state_not in saved conditions", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const matches = { condition: "state", entity_id: "lock.desk", state: "locked", state_not: "locked" };
+    const misses = { ...matches, state: ["unlocked"], state_not: ["unlocked"] };
+    const conditions = [matches, misses].flatMap((item) => [item, { condition: "not", conditions: [item] }]);
+    card.setConfig({
+      entity: "light.desk",
+      controls: conditions.map((item) => ({ type: "toggle", entity: "switch.desk", visibility: [item] })),
+    });
+    const hass = window.makeHass();
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const visible = () => [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")].map((item) => item.visible);
+    const locked = visible();
+    card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
+    const unlocked = visible();
+    card.remove();
+    return { locked, unlocked };
+  });
+  assert.deepEqual(result, { locked: [true, false, false, true], unlocked: [false, true, true, false] });
+});
+
 test("fallback hides controls with malformed conditions or missing inputs, even under negation", async () => {
   const result = await page.evaluate(async () => {
     const card = document.createElement("multi-entity-tile") as FixtureElement;
@@ -646,6 +670,8 @@ test("fallback hides controls with malformed conditions or missing inputs, even 
       { condition: "screen" }, { condition: "user", users: [] },
       { condition: "state", entity_id: "sensor.missing", state: "on" },
       { condition: "state", entity_id: "lock.desk", state: null, state_not: "locked" },
+      { condition: "state", entity_id: "lock.desk", state: ["locked", 1], state_not: "unlocked" },
+      { condition: "state", entity_id: "lock.desk", state_not: null },
       { condition: "state", entity_id: null, state: "off" },
       { condition: "state", state: [] }, { condition: "state", entity_id: ["switch.desk", ""], state: "on" },
       numeric, { ...numeric, above: "" }, { ...numeric, below: "input_number.missing" },

@@ -403,8 +403,8 @@ function conditionEntities(condition: VisibilityCondition, contextEntity?: strin
 }
 
 function evaluateStateCondition(condition: VisibilityCondition, hass: HomeAssistant, contextEntity?: string) {
+  // Saved configurations can contain both fields. Validate state first without falling back on malformed values.
   const positive = condition.state !== undefined;
-  if (positive && condition.state_not !== undefined) return undefined;
   const expected = positive ? condition.state : condition.state_not;
   const values = Array.isArray(expected) ? expected : [expected];
   if (!values.length || !values.every((value) => typeof value === "string")) return undefined;
