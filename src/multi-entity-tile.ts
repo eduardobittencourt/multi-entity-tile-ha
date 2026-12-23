@@ -1,6 +1,6 @@
 import type {
   CardConfig, HomeAssistant, StateObject, FeatureConfig, VisibilityCondition,
-  NativeTileConstructor, TileRenderer, VisibilityObserver, VisibilityGroup,
+  NativeTileConstructor, TileRenderer, VisibilityObserver, VisibilityGroup, VisibilityDependencies,
   HAElement, FormSchema, EditorEntry, Language, ConditionalElement,
 } from "./types.ts";
 
@@ -344,7 +344,8 @@ function isEntityLimit(value: unknown): value is string {
   return isEntityId(value) && Number.isNaN(Number(value));
 }
 
-function collectVisibilityMeta(conditions: VisibilityCondition[] | undefined, fallbackEntity: string | undefined, entities: Set<string>) {
+function collectVisibilityMeta(conditions: VisibilityCondition[], fallbackEntity: string) {
+  const entities = new Set<string>();
   let hasLocation = false;
   let usesCurrentEntity = false;
   const walk = (list: VisibilityCondition[] | undefined) => {
@@ -366,7 +367,15 @@ function collectVisibilityMeta(conditions: VisibilityCondition[] | undefined, fa
     }
   };
   walk(conditions);
-  return { hasLocation, usesCurrentEntity };
+  return { dependencies: { entityIds: [...entities], hasLocation }, entity: usesCurrentEntity ? fallbackEntity : undefined };
+}
+
+function visibilityEntitiesChanged(dependencies: VisibilityDependencies, previous: HomeAssistant, hass: HomeAssistant) {
+  if (dependencies.entityIds.some((id) => hass.states[id] !== previous.states[id])) return true;
+  if (!dependencies.hasLocation) return false;
+  const ids = personIds(hass.states);
+  return ids.length !== personIds(previous.states).length ||
+    ids.some((id) => hass.states[id] !== previous.states[id]);
 }
 
 function collectMediaQueries(conditions: VisibilityCondition[] | undefined, queries: Set<string>) {
@@ -467,7 +476,7 @@ function registerVisibilityObserver() {
       typeof Mixin?.prototype?.setupConditionalListeners === "function") {
     customElements.define(visibilityTag, class extends Mixin {
       #hass: HomeAssistant | undefined;
-      #onChange: ((visible: boolean) => void) | undefined;
+      onChange: ((visible: boolean) => void) | undefined;
       #last: boolean | undefined;
 
       createRenderRoot() {
@@ -477,11 +486,6 @@ function registerVisibilityObserver() {
       connectedCallback() {
         super.connectedCallback();
         this._updateVisibility();
-      }
-
-      set onChange(fn: ((visible: boolean) => void) | undefined) {
-        this.#last = this.visible;
-        this.#onChange = fn;
       }
 
       set hass(hass: HomeAssistant | undefined) {
@@ -509,7 +513,7 @@ function registerVisibilityObserver() {
         const next = this._conditionsVisible();
         if (next === this.#last) return;
         this.#last = next;
-        this.#onChange?.(next);
+        this.onChange?.(next);
       }
     });
     return;
@@ -518,7 +522,7 @@ function registerVisibilityObserver() {
     #hass: HomeAssistant | undefined;
     #visibility: VisibilityCondition[] | undefined;
     #entityId: string | undefined;
-    #onChange: ((visible: boolean) => void) | undefined;
+    onChange: ((visible: boolean) => void) | undefined;
     #last: boolean | undefined;
     #cleanups: (() => void)[] = [];
 
@@ -529,11 +533,6 @@ function registerVisibilityObserver() {
 
     disconnectedCallback() {
       this.#unbindMedia();
-    }
-
-    set onChange(fn: ((visible: boolean) => void) | undefined) {
-      this.#last = this.visible;
-      this.#onChange = fn;
     }
 
     set hass(hass: HomeAssistant | undefined) {
@@ -580,7 +579,7 @@ function registerVisibilityObserver() {
       const next = this.visible;
       if (next === this.#last) return;
       this.#last = next;
-      this.#onChange?.(next);
+      this.onChange?.(next);
     }
   });
 }
@@ -841,12 +840,11 @@ class MultiEntityTile extends HTMLElement {
   #preview = false;
   #layout: unknown;
   #entityIds: string[] = [];
-  #visibilityEntityIds: string[] = [];
-  #hasLocationVisibility = false;
-  #observers: { element: VisibilityObserver; indices: number[] }[] = [];
+  #observers: { element: VisibilityObserver; dependencies: VisibilityDependencies }[] = [];
   #visibilityByIndex: boolean[] = [];
   #visibilityMask = "";
-  #refreshQueued = false;
+  #visibilityDirty = false;
+  #updatingObservers = false;
 
   constructor() {
     super();
@@ -882,36 +880,30 @@ class MultiEntityTile extends HTMLElement {
     // YAML aliases can repeat a control object. Give each slot its own identity.
     if (snapshot.controls) snapshot.controls = snapshot.controls.map((control) => ({ ...control }));
     this.#config = snapshot;
-    this.#entityIds = [...new Set([
-      snapshot.entity, snapshot.icon_entity, snapshot.title_entity, snapshot.more_info_entity,
-      ...(snapshot.states ?? []).map(({ entity }) => entity),
-      ...(snapshot.controls ?? []).map(({ entity }) => entity),
-    ].filter((id): id is string => Boolean(id)))];
     this.#setupVisibilityObservers();
-    if (this.#tile) this.#mountTile(this.#effectiveConfig());
+    if (this.#tile) this.#mountTile();
   }
 
   #setupVisibilityObservers() {
-    for (const observer of this.#observers) observer.element.remove();
+    for (const { element } of this.#observers) {
+      element.onChange = undefined;
+      element.remove();
+    }
+    this.#visibilityDirty = false;
     this.#observers = [];
     this.#visibilityByIndex = (this.#config?.controls ?? []).map(() => true);
-    const visibilityEntities = new Set<string>();
-    let hasLocation = false;
     const grouped = new Map<string, VisibilityGroup>();
     (this.#config?.controls ?? []).forEach((control, index) => {
       if (!control.visibility?.length) return;
-      const meta = collectVisibilityMeta(control.visibility, control.entity, visibilityEntities);
-      if (meta.hasLocation) hasLocation = true;
-      const key = JSON.stringify([meta.usesCurrentEntity ? control.entity : null, control.visibility]);
+      const meta = collectVisibilityMeta(control.visibility, control.entity);
+      const key = JSON.stringify([meta.entity, control.visibility]);
       let group = grouped.get(key);
       if (!group) {
-        group = { visibility: control.visibility, entity: meta.usesCurrentEntity ? control.entity : undefined, indices: [] };
+        group = { visibility: control.visibility, ...meta, indices: [] };
         grouped.set(key, group);
       }
       group.indices.push(index);
     });
-    this.#visibilityEntityIds = [...visibilityEntities];
-    this.#hasLocationVisibility = hasLocation;
     if (grouped.size) {
       registerVisibilityObserver();
       for (const group of grouped.values()) {
@@ -922,8 +914,11 @@ class MultiEntityTile extends HTMLElement {
         if (this.#hass) element.hass = this.#hass;
         const visible = element.visible;
         for (const index of group.indices) this.#visibilityByIndex[index] = visible;
-        element.onChange = () => this.#scheduleVisibilityRefresh();
-        this.#observers.push({ element, indices: group.indices });
+        element.onChange = (next) => {
+          for (const index of group.indices) this.#visibilityByIndex[index] = next;
+          this.#scheduleVisibilityRefresh();
+        };
+        this.#observers.push({ element, dependencies: group.dependencies });
       }
     }
     this.#visibilityMask = this.#computeVisibilityMask();
@@ -940,19 +935,17 @@ class MultiEntityTile extends HTMLElement {
   }
 
   #scheduleVisibilityRefresh() {
-    if (this.#refreshQueued) return;
-    this.#refreshQueued = true;
+    if (this.#visibilityDirty) return;
+    this.#visibilityDirty = true;
+    // State updates flush synchronously. Batch notifications from external listeners.
+    if (this.#updatingObservers) return;
     queueMicrotask(() => {
-      this.#refreshQueued = false;
-      this.#refreshVisibility();
+      if (this.#visibilityDirty) this.#refreshVisibility();
     });
   }
 
   #refreshVisibility() {
-    for (const { element, indices } of this.#observers) {
-      const visible = element.visible;
-      for (const index of indices) this.#visibilityByIndex[index] = visible;
-    }
+    this.#visibilityDirty = false;
     const nextMask = this.#computeVisibilityMask();
     if (nextMask === this.#visibilityMask) return;
     this.#visibilityMask = nextMask;
@@ -968,7 +961,15 @@ class MultiEntityTile extends HTMLElement {
     }
   }
 
-  #mountTile(config = this.#effectiveConfig()) {
+  #mountTile() {
+    const config = this.#effectiveConfig();
+    if (config) {
+      this.#entityIds = [...new Set([
+        config.entity, config.icon_entity, config.title_entity, config.more_info_entity,
+        ...(config.states ?? []).map(({ entity }) => entity),
+        ...(config.controls ?? []).map(({ entity }) => entity),
+      ].filter((id): id is string => Boolean(id)))];
+    }
     const tile = document.createElement(rendererTag);
     tile.layout = this.#layout;
     tile.inert = this.#preview;
@@ -1012,29 +1013,28 @@ class MultiEntityTile extends HTMLElement {
     return this.#preview;
   }
 
-  #visibilityEntitiesChanged(previous: HomeAssistant, hass: HomeAssistant) {
-    if (this.#visibilityEntityIds.some((id) => hass.states[id] !== previous.states[id])) return true;
-    if (!this.#hasLocationVisibility) return false;
-    const ids = personIds(hass.states);
-    return ids.length !== personIds(previous.states).length ||
-      ids.some((id) => hass.states[id] !== previous.states[id]);
-  }
-
   set hass(hass: HomeAssistant | undefined) {
     const previous = this.#hass;
     this.#hass = hass;
     const commonChanged = !previous || !hass ||
       commonHassKeys.some((key) => hass[key] !== previous[key]);
-    if (this.#observers.length && (commonChanged || this.#visibilityEntitiesChanged(previous, hass))) {
-      for (const { element } of this.#observers) element.hass = hass;
-      this.#refreshVisibility();
+    const tile = this.#tile;
+    try {
+      for (const { element, dependencies } of this.#observers) {
+        if (commonChanged || visibilityEntitiesChanged(dependencies, previous, hass)) {
+          this.#updatingObservers = true;
+          element.hass = hass;
+        }
+      }
+    } finally {
+      const flush = this.#updatingObservers && this.#visibilityDirty;
+      this.#updatingObservers = false;
+      if (flush) this.#refreshVisibility();
     }
-    if (!this.#tile) return;
-    const tilePrevious = this.#tile.hass;
-    if (!tilePrevious || !hass ||
-        commonHassKeys.some((key) => hass[key] !== tilePrevious[key]) ||
-        this.#entityIds.some((id) => hass.states[id] !== tilePrevious.states[id])) {
-      this.#tile.hass = hass;
+    // A visibility remount has already received the latest snapshot.
+    if (tile && tile === this.#tile && (commonChanged ||
+        this.#entityIds.some((id) => hass.states[id] !== previous.states[id]))) {
+      tile.hass = hass;
     }
   }
 }
@@ -1318,8 +1318,9 @@ function moveListEntry(entries: EditorEntry[], from: number, to: number) {
   return true;
 }
 
-const editorTemplate = document.createElement("template");
-editorTemplate.innerHTML = `
+function createEditorTemplates() {
+  const editorTemplate = document.createElement("template");
+  editorTemplate.innerHTML = `
   <style>
     :host { display: block; }
     [hidden] { display: none !important; }
@@ -1451,8 +1452,8 @@ editorTemplate.innerHTML = `
   </div>
 `;
 
-const rowTemplate = document.createElement("template");
-rowTemplate.innerHTML = `
+  const rowTemplate = document.createElement("template");
+  rowTemplate.innerHTML = `
   <div class="feature">
     <button type="button" class="handle">
       <ha-icon icon="mdi:drag-horizontal-variant" aria-hidden="true"></ha-icon>
@@ -1472,16 +1473,16 @@ rowTemplate.innerHTML = `
   </div>
 `;
 
-const stateDetailTemplate = document.createElement("template");
-stateDetailTemplate.innerHTML = `
+  const stateDetailTemplate = document.createElement("template");
+  stateDetailTemplate.innerHTML = `
   <div class="state-detail">
     <ha-form></ha-form>
     <div class="hint" role="status" hidden></div>
   </div>
 `;
 
-const detailTemplate = document.createElement("template");
-detailTemplate.innerHTML = `
+  const detailTemplate = document.createElement("template");
+  detailTemplate.innerHTML = `
   <div class="control-detail">
     <ha-form></ha-form>
     <ha-expansion-panel class="visibility" outlined>
@@ -1493,7 +1494,17 @@ detailTemplate.innerHTML = `
   </div>
 `;
 
+  return { editorTemplate, rowTemplate, stateDetailTemplate, detailTemplate };
+}
+
 class MultiEntityTileEditor extends HTMLElement {
+  static #templateCache: ReturnType<typeof createEditorTemplates> | undefined;
+
+  get #templates() {
+    MultiEntityTileEditor.#templateCache ??= createEditorTemplates();
+    return MultiEntityTileEditor.#templateCache;
+  }
+
   #hass: HomeAssistant | undefined;
   #lang = resolveLanguage();
   #config!: CardConfig;
@@ -1517,7 +1528,7 @@ class MultiEntityTileEditor extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
-    root.append(document.importNode(editorTemplate.content, true));
+    root.append(document.importNode(this.#templates.editorTemplate.content, true));
     this.#mainView = requiredElement(root, ".main-view");
     this.#subView = requiredElement(root, ".sub-view");
     this.#backButton = requiredElement(root, ".back-button");
@@ -1783,8 +1794,8 @@ class MultiEntityTileEditor extends HTMLElement {
   }
 
   #appendState(config: CardConfig, committed: boolean) {
-    const row = document.importNode(rowTemplate.content.firstElementChild!, true) as HAElement;
-    const detail = document.importNode(stateDetailTemplate.content.firstElementChild!, true) as HAElement;
+    const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
+    const detail = document.importNode(this.#templates.stateDetailTemplate.content.firstElementChild!, true) as HAElement;
     const form = requiredElement(detail, "ha-form");
     const entry: EditorEntry = { row, detail, form, committed: committed ? { ...config } : undefined };
     form.hass = this.#hass;
@@ -1858,8 +1869,8 @@ class MultiEntityTileEditor extends HTMLElement {
   }
 
   #appendControl(config: CardConfig, committed: boolean) {
-    const row = document.importNode(rowTemplate.content.firstElementChild!, true) as HAElement;
-    const detail = document.importNode(detailTemplate.content.firstElementChild!, true) as HAElement;
+    const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
+    const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild!, true) as HAElement;
     const form = requiredElement(detail, "ha-form");
     const kind = config.type || "button";
     const entry: EditorEntry = { row, detail, form, kind, committed: committed ? config : undefined };

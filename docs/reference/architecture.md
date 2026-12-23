@@ -29,33 +29,44 @@ are not required by Home Assistant. The card registers five custom elements:
 - `multi-entity-tile-visibility`: hidden observer element used to evaluate
   per-control `visibility` rules. Reuses `hui-card`'s condition mixin when
   present, falling back to a self-contained evaluator when unavailable.
-- `multi-entity-tile-editor` (`MultiEntityTileEditor`): lazily loaded visual
-  editor using Home Assistant's `ha-form`, `ha-sortable`,
-  `hui-card-features-editor`, and `hui-card-visibility-editor`.
+- `multi-entity-tile-editor` (`MultiEntityTileEditor`): visual editor using
+  Home Assistant's `ha-form`, `ha-sortable`, `hui-card-features-editor`, and
+  `hui-card-visibility-editor`. The same module includes the editor code, but
+  registers the editor on demand. The first editor creates its static HTML
+  templates, and all editor instances clone their contents.
 
 ## Update filtering
 
 Home Assistant passes a new `hass` reference on every state change across the
 entire instance. `MultiEntityTile`:
 
-1. Tracks only the declared entity IDs (`entity`, `icon_entity`,
-   `title_entity`, `more_info_entity`, `states`, and `controls`) plus entities
-   referenced by `visibility` conditions (`entity_id`, `entity`, `zone`,
-   entity references in `above` and `below`, `sun.sun` when a `sun` condition
-   is present, and `person.*` only when a `location` condition is present).
-   Quoted decimal thresholds are numeric literals. Cards with `location`
-   conditions share a weakly cached list of person IDs per `hass.states`
-   snapshot to detect additions, changes, and removals.
-2. Compares shared formatting/context keys (`locale`, `language`, `localize`,
-   `entities`, `devices`, `areas`, `floors`, `services`, `config`, `user`,
-   `connected`, `themes`, `connection`) and tracked entity references.
-3. Forwards `hass` to observers or the inner Tile renderer only when a relevant
-   reference changes, keeping existing DOM nodes intact between updates.
+1. Tracks the entity IDs used by the mounted Tile (`entity`, `icon_entity`,
+   `title_entity`, `more_info_entity`, `states`, and visible controls). An
+   entity used only by a hidden control can change without updating the Tile.
+   When the control becomes visible, including in preview, the new Tile gets
+   the latest `hass` snapshot.
+2. Tracks dependencies separately for each visibility observer, including
+   nested conditions, the current control entity when implicit, `entity_id`,
+   `entity`, `zone`, and entity references in `above` and `below`. Quoted
+   decimal thresholds are numeric literals. Only groups with `sun` or
+   `location` conditions implicitly track `sun.sun` or `person.*`,
+   respectively. Cards share a weakly cached list of person IDs per
+   `hass.states` snapshot to detect additions, changes, and removals.
+3. Forwards `hass` to the Tile and each observer when their own tracked
+   entity references change. Changes to shared context (`locale`, `language`,
+   `localize`, `entities`, `devices`, `areas`, `floors`, `services`, `config`,
+   `user`, `connected`, `themes`, `connection`) reach all of them.
 
 ## Visibility deduplication and layout updates
 
-Controls that share identical visibility conditions (and current-entity context)
-share a single `multi-entity-tile-visibility` observer element. Visibility
-changes are batched via `queueMicrotask`; if the resulting visible control mask
-changes the card's grid dimensions, the card dispatches `card-updated` so
-Lovelace Sections recalculates card height.
+Controls with identical visibility conditions and current-entity context
+share a single `multi-entity-tile-visibility` observer. Each observer reports
+changed results for its controls. The card applies changes synchronously
+after forwarding `hass` to the affected observers. Notifications from
+external listeners are batched via `queueMicrotask`. A synchronous refresh
+also applies any pending results without evaluating conditions again.
+
+When the visible controls change, the card remounts the Tile so native
+feature slots bind to the correct entities. If the grid dimensions change,
+the card dispatches `card-updated` so Lovelace Sections recalculates card
+height.

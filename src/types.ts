@@ -166,7 +166,13 @@ export interface EditorEntry {
   visibilityEditor?: HAElement;
   loadingVisibility?: boolean;
 }
-export interface VisibilityGroup { visibility: VisibilityCondition[]; entity?: string; indices: number[] }
+export interface VisibilityDependencies { entityIds: string[]; hasLocation: boolean }
+export interface VisibilityGroup {
+  visibility: VisibilityCondition[];
+  entity?: string;
+  indices: number[];
+  dependencies: VisibilityDependencies;
+}
 export type Language = "en" | "pt-BR";
 
 declare global {

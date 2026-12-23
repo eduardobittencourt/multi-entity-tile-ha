@@ -30,6 +30,45 @@ afterEach(async () => {
   await page?.close();
 });
 
+test("editor templates are created on first use and shared across editors", async () => {
+  const isolated = await browser.newPage();
+  try {
+    await isolated.addScriptTag({ path: fixture });
+    const counter = await isolated.evaluateHandle(() => {
+      let count = 0;
+      document.createElement = new Proxy(document.createElement, {
+        apply(target, receiver, args) {
+          if (args[0] === "template") count++;
+          return Reflect.apply(target, receiver, args);
+        },
+      });
+      return () => count;
+    });
+    await isolated.addScriptTag({ path: modulePath });
+    const result = await counter.evaluate(async (count) => {
+      const card = document.createElement("multi-entity-tile") as FixtureElement;
+      card.setConfig({ entity: "light.desk" });
+      card.hass = window.makeHass();
+      await customElements.whenDefined("multi-entity-tile-renderer");
+      const before = count();
+      const Card = customElements.get("multi-entity-tile") as FixtureConstructor;
+      const openEditor = async () => {
+        const editor = await Card.getConfigElement();
+        editor.hass = window.makeHass();
+        editor.setConfig({ entity: "light.desk", states: [{ entity: "sensor.progress" }],
+          controls: [{ type: "toggle", entity: "switch.desk" }] });
+        return count();
+      };
+      return [before, await openEditor(), await openEditor()];
+    });
+    assert.equal(result[0], 0);
+    assert.ok(result[1] > 0);
+    assert.equal(result[2], result[1]);
+  } finally {
+    await isolated.close();
+  }
+});
+
 test("editor holds incompatible controls in the draft and preserves compatible features", async () => {
   const result = await page.evaluate(async () => {
     const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
@@ -466,6 +505,137 @@ test("card updates conditional controls dynamically, deduplicates observers and 
     previewCount: 4,
     afterPreviewCount: 1,
     cardUpdates: 4,
+  });
+});
+
+test("hidden control updates skip the Tile until preview or visibility restores the latest state", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const visibility = [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }];
+    const hidden = (entity: string) => ({ type: "more-info", entity, visibility });
+    const shared = ["light.desk", "light.icon", "light.title", "light.info", "sensor.progress", "button.start"];
+    card.setConfig({
+      entity: shared[0], icon_entity: shared[1], title_entity: shared[2], more_info_entity: shared[3],
+      states: [{ entity: shared[4] }],
+      controls: [hidden("switch.desk"), ...shared.map(hidden), { entity: shared[5], type: "button" }],
+    });
+    let hass = window.makeHass();
+    const update = (entity_id: string, state: string) => {
+      hass = { ...hass, states: { ...hass.states, [entity_id]: { entity_id, state } } };
+      card.hass = hass;
+    };
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const observer = card.shadowRoot.querySelector("multi-entity-tile-visibility")!;
+    const initial = tile();
+    const before = initial.hassWrites;
+    for (let i = 0; i < 1000; i++) update("switch.desk", String(i));
+    const skipped = tile() === initial && initial.hassWrites === before && observer.hass === initial.hass;
+    for (const id of shared) update(id, "on");
+    const sharedWrites = initial.hassWrites - before;
+    update("switch.desk", "on");
+    card.preview = true;
+    const preview = tile();
+    const latestInPreview = preview.hass === hass && preview.inert;
+    update("switch.desk", "off");
+    const previewUpdates = preview.hass === hass && preview.hassWrites === 2;
+    card.preview = false;
+    const restored = tile();
+    update("switch.desk", "on");
+    const filteredAgain = restored.hassWrites === 1;
+    update("lock.desk", "unlocked");
+    const visible = tile();
+    const latestWhenShown = visible !== restored && visible.hass === hass && visible.hassWrites === 1;
+    update("switch.desk", "off");
+    const refreshed = visible === tile() && visible.hassWrites === 2 && visible.hass === hass;
+    const retained = observer === card.shadowRoot.querySelector("multi-entity-tile-visibility");
+    card.remove();
+    return { skipped, sharedWrites, latestInPreview, previewUpdates, filteredAgain, latestWhenShown, refreshed, retained };
+  });
+  assert.deepEqual(result, {
+    skipped: true, sharedWrites: 6, latestInPreview: true, previewUpdates: true,
+    filteredAgain: true, latestWhenShown: true, refreshed: true, retained: true,
+  });
+});
+
+test("native observers evaluate only their dependencies and batch pending listener changes", async () => {
+  const result = await page.evaluate(async () => {
+    const evaluations = [0, 0, 0];
+    let scheduled = false;
+    const native = window.installNativeVisibility(([condition], hass, context) => {
+      if (context) {
+        evaluations[0]++;
+        return hass.states[context].state === "on";
+      }
+      if (condition.condition === "location") {
+        evaluations[1]++;
+        return scheduled;
+      }
+      evaluations[2]++;
+      return hass.states["sensor.progress"].state === "50";
+    });
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const current = { type: "toggle", entity: "switch.desk", visibility: [{ condition: "state", state: "on" }] };
+    card.setConfig({ entity: "light.desk", controls: [
+      current, current,
+      { entity: "button.start", visibility: [{ condition: "location" }] },
+      { entity: "button.start", visibility: [{ condition: "and", conditions: [
+        { condition: "numeric_state", entity: "sensor.progress", above: "input_number.low", below: "input_number.high" },
+      ] }] },
+    ] });
+    let hass = window.makeHass();
+    const update = (entity_id: string, state: string) => {
+      hass = { ...hass, states: { ...hass.states, [entity_id]: { entity_id, state } } };
+      card.hass = hass;
+    };
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const features = () => tile()._config.features!.length;
+    evaluations.fill(0);
+    const initial = tile();
+    update("sensor.other", "1");
+    update("person.test", "home");
+    update("input_number.low", "5");
+    update("input_number.high", "55");
+    const unchanged = initial === tile() && initial.hassWrites === 1;
+    const limits = [...evaluations];
+    update("switch.desk", "on");
+    const immediate = features();
+    await Promise.resolve();
+    const afterTick = [...evaluations];
+    hass = { ...hass, user: { id: "user-2" } };
+    card.hass = hass;
+    const common = [...evaluations];
+    const updatedContext = tile().hass === hass;
+    scheduled = true;
+    native.notify();
+    const pending = features();
+    evaluations.fill(0);
+    update("sensor.progress", "50");
+    const combined = features();
+    const combinedTile = tile();
+    await Promise.resolve();
+    const combinedOnce = combinedTile === tile() && combinedTile.hassWrites === 1;
+    const merged = [...evaluations];
+    scheduled = false;
+    native.notify();
+    scheduled = true;
+    native.notify();
+    await Promise.resolve();
+    const batched = tile() === combinedTile;
+    const settled = [...evaluations];
+    card.remove();
+    return { unchanged, limits, immediate, afterTick, common, updatedContext, pending, combined,
+      combinedOnce, merged, batched, settled };
+  });
+  assert.deepEqual(result, {
+    unchanged: true, limits: [0, 1, 2], immediate: 2, afterTick: [1, 1, 2], common: [2, 2, 3],
+    updatedContext: true, pending: 2, combined: 4, combinedOnce: true, merged: [0, 0, 1],
+    batched: true, settled: [2, 2, 3],
   });
 });
 
@@ -1001,8 +1171,8 @@ test("sun and zone visibility conditions forward relevant hass updates while ign
   });
   assert.equal(result.observerCount, 2);
   assert.deepEqual(result.afterUnrelated, [0, 0]);
-  assert.deepEqual(result.afterSun, [1, 1]);
-  assert.deepEqual(result.afterZone, [2, 2]);
+  assert.deepEqual(result.afterSun, [1, 0]);
+  assert.deepEqual(result.afterZone, [1, 1]);
 });
 
 test("editor exposes Interactions panel and card preserves more_info_entity on explicit more-info actions", async () => {
