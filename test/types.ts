@@ -1,4 +1,4 @@
-import type { CardConfig, HAElement, HomeAssistant, FeatureLayout, FormSchema } from "../src/types.ts";
+import type { CardConfig, HAElement, HomeAssistant, FeatureLayout, FormSchema, VisibilityCondition } from "../src/types.ts";
 
 /** Synthetic component surface inspected by the browser regression suite. */
 export interface FixtureSchema extends FormSchema {
@@ -32,5 +32,8 @@ export type BrowserCoverageEntry = Awaited<ReturnType<import("playwright").Page[
 declare global {
   interface Window {
     makeHass(options?: { language?: string }): HomeAssistant;
+    installNativeVisibility(
+      evaluate: (conditions: VisibilityCondition[], hass: HomeAssistant, entityId?: string) => boolean,
+    ): { readonly listenerCount: number; notify(): void };
   }
 }

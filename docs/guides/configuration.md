@@ -51,6 +51,9 @@ native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
   grid height automatically.
 - In dashboard edit preview mode, all controls stay visible so you can inspect
   and modify them.
+- If Home Assistant's native condition evaluator is unavailable, the card
+  hides controls whose visibility it cannot determine. See the
+  [fallback limits](compatibility.md#known-limits).
 
 ## Examples
 

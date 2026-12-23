@@ -1,5 +1,5 @@
 import type { FixtureElement, FixtureConstructor } from "./types.ts";
-import type { CardConfig, FeatureConfig } from "../src/types.ts";
+import type { CardConfig, FeatureConfig, VisibilityCondition } from "../src/types.ts";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -594,6 +594,235 @@ test("visibility fallback evaluates numeric_state, user, logical groups and curr
     return { whileSwitchOff, whileAllMet, wrongUser };
   });
   assert.deepEqual(result, { whileSwitchOff: 0, whileAllMet: 1, wrongUser: 0 });
+});
+
+test("fallback only shows determinate results through nested groups, except in preview", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const unknown = { condition: "template", value_template: "{{ true }}" };
+    const yes = { condition: "state", entity_id: "lock.desk", state: "locked" };
+    const no = { ...yes, state: "unlocked" };
+    const group = (condition: string, ...conditions: VisibilityCondition[]) => ({ condition, conditions });
+    const controls = Object.entries({
+      unknown, yes, no,
+      unknown_not: group("not", unknown),
+      unknown_double_not: group("not", group("not", unknown)),
+      unknown_and: group("and", yes, unknown),
+      unknown_or: group("or", no, unknown),
+      unknown_nested: group("not", group("or", unknown, no)),
+      known_or: group("or", unknown, yes),
+      known_false_and: group("not", group("and", unknown, no)),
+      known_not: group("not", no, no),
+      known_false_not: group("not", no, yes),
+      screen: { condition: "screen", media_query: "(min-width: 1px)" },
+    }).map(([id, condition]) => ({ type: "more-info", entity: `sensor.${id}`, visibility: [condition] }));
+    card.setConfig({ entity: "light.desk", controls });
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const visible = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!
+      ._config.features!.map(({ entity }) => entity);
+    const beforeHass = visible();
+    card.hass = window.makeHass();
+    const normal = visible();
+    card.preview = true;
+    const preview = visible();
+    card.preview = false;
+    const restored = visible();
+    card.remove();
+    return { beforeHass, normal, preview, restored, all: controls.map(({ entity }) => entity) };
+  });
+  assert.deepEqual(result.beforeHass, []);
+  assert.deepEqual(result.normal, ["sensor.yes", "sensor.known_or", "sensor.known_false_and", "sensor.known_not", "sensor.screen"]);
+  assert.deepEqual(result.preview, result.all);
+  assert.deepEqual(result.restored, result.normal);
+});
+
+test("fallback preserves state precedence over state_not in saved conditions", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const matches = { condition: "state", entity_id: "lock.desk", state: "locked", state_not: "locked" };
+    const misses = { ...matches, state: ["unlocked"], state_not: ["unlocked"] };
+    const conditions = [matches, misses].flatMap((item) => [item, { condition: "not", conditions: [item] }]);
+    card.setConfig({
+      entity: "light.desk",
+      controls: conditions.map((item) => ({ type: "toggle", entity: "switch.desk", visibility: [item] })),
+    });
+    const hass = window.makeHass();
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const visible = () => [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")].map((item) => item.visible);
+    const locked = visible();
+    card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
+    const unlocked = visible();
+    card.remove();
+    return { locked, unlocked };
+  });
+  assert.deepEqual(result, { locked: [true, false, false, true], unlocked: [false, true, true, false] });
+});
+
+test("fallback hides controls with malformed conditions or missing inputs, even under negation", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const numeric = { condition: "numeric_state", entity_id: "sensor.progress" };
+    const invalid = [
+      {}, { condition: "not" }, { condition: "and", conditions: [] }, { condition: "or", conditions: [null] },
+      { condition: "screen" }, { condition: "user", users: [] },
+      { condition: "state", entity_id: "sensor.missing", state: "on" },
+      { condition: "state", entity_id: "lock.desk", state: null, state_not: "locked" },
+      { condition: "state", entity_id: "lock.desk", state: ["locked", 1], state_not: "unlocked" },
+      { condition: "state", entity_id: "lock.desk", state_not: null },
+      { condition: "state", entity_id: null, state: "off" },
+      { condition: "state", state: [] }, { condition: "state", entity_id: ["switch.desk", ""], state: "on" },
+      numeric, { ...numeric, above: "" }, { ...numeric, below: "input_number.missing" },
+      { ...numeric, above: "sensor.offline" }, { ...numeric, entity_id: "sensor.offline", below: 10 },
+    ];
+    const conditions = invalid.flatMap((item) => [item, { condition: "not", conditions: [item] }]);
+    card.setConfig({
+      entity: "light.desk",
+      controls: conditions.map((condition) => ({
+        type: "toggle", entity: "switch.desk", visibility: [condition],
+      })),
+    });
+    const hass = window.makeHass();
+    hass.states["sensor.progress"].state = "1";
+    hass.states["sensor.offline"] = { entity_id: "sensor.offline", state: "unavailable" };
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const leaked = [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")]
+      .flatMap((observer, index) => observer.visible ? [conditions[index]] : []);
+    card.remove();
+    return leaked;
+  });
+  assert.deepEqual(result, []);
+});
+
+test("numeric visibility distinguishes quoted decimals from entity thresholds", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    document.body.append(card);
+    const control = (above: string | number, below: string | number) => ({
+      type: "toggle", entity: "switch.desk",
+      visibility: [{ condition: "numeric_state", entity_id: "sensor.progress", above, below }],
+    });
+    card.setConfig({
+      entity: "light.desk",
+      controls: [control("0.5", "2.5"), control(0.5, 2.5), control("input_number.min", "input_number.max")],
+    });
+    const hass = window.makeHass();
+    const state = (entity_id: string, value: string) => ({ entity_id, state: value });
+    hass.states["sensor.progress"] = state("sensor.progress", "1");
+    hass.states["input_number.min"] = state("input_number.min", "0.5");
+    hass.states["input_number.max"] = state("input_number.max", "2.5");
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const observers = [...card.shadowRoot.querySelectorAll("multi-entity-tile-visibility")];
+    const visible = () => observers.map((observer) => observer.visible);
+    const initial = visible();
+    card.hass = { ...hass, states: { ...hass.states, "0.5": state("0.5", "2"), "2.5": state("2.5", "0") } };
+    const ignoredDecimals = observers.every((observer) => observer.hass === hass);
+    const update = (id: string, value: string) => {
+      card.hass = { ...hass, states: { ...hass.states, [id]: state(id, value) } };
+      return visible();
+    };
+    const atLower = update("sensor.progress", "0.5");
+    const atUpper = update("sensor.progress", "2.5");
+    card.hass = hass;
+    const raisedMin = update("input_number.min", "1");
+    card.hass = hass;
+    const loweredMax = update("input_number.max", "1");
+    card.remove();
+    return { initial, ignoredDecimals, atLower, atUpper, raisedMin, loweredMax };
+  });
+  assert.deepEqual(result, {
+    initial: [true, true, true], ignoredDecimals: true,
+    atLower: [false, false, false], atUpper: [false, false, false],
+    raisedMin: [true, true, false], loweredMax: [true, true, false],
+  });
+});
+
+test("native location observers track person additions, changes, replacements and removals", async () => {
+  const result = await page.evaluate(async () => {
+    window.installNativeVisibility(([condition], hass) => condition.condition === "location" &&
+      Object.values(hass.states).some((state) => state.entity_id.startsWith("person.") && state.state === "home"));
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    document.body.append(card);
+    const hass = window.makeHass();
+    card.hass = hass;
+    card.setConfig({
+      entity: "light.desk",
+      controls: [{ type: "toggle", entity: "switch.desk", visibility: [{ condition: "location" }] }],
+    });
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const observer = card.shadowRoot.querySelector("multi-entity-tile-visibility")!;
+    const renderer = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const features = () => renderer()._config.features!.length;
+    const initial = features();
+    const update = (entity_id: string, state: string) => {
+      card.hass = { ...hass, states: { ...hass.states, [entity_id]: { entity_id, state } } };
+      return features();
+    };
+    const added = update("person.alex", "home");
+    const changed = update("person.alex", "away");
+    const replaced = update("person.sam", "home");
+    const previous = observer.hass!;
+    const tile = renderer();
+    const writes = tile.hassWrites;
+    card.hass = { ...previous, states: { ...previous.states, "sensor.other": { entity_id: "sensor.other", state: "1" } } };
+    const ignored = observer.hass === previous && renderer() === tile && tile.hassWrites === writes;
+    card.hass = hass;
+    const removed = features();
+    const retained = observer === card.shadowRoot.querySelector("multi-entity-tile-visibility");
+    card.remove();
+    return { initial, added, changed, replaced, ignored, removed, retained };
+  });
+  assert.deepEqual(result, { initial: 0, added: 1, changed: 0, replaced: 1, ignored: true, removed: 0, retained: true });
+});
+
+test("native visibility shares listeners by context and reconnects after detachment", async () => {
+  const result = await page.evaluate(async () => {
+    let enabled = true;
+    const native = window.installNativeVisibility(([condition], hass, entity) =>
+      enabled && !!entity && hass.states[entity].state === condition.state);
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const control = (entity: string) => ({ type: "toggle", entity, visibility: [{ condition: "state", state: "on" }] });
+    card.setConfig({ entity: "sensor.progress", controls: [control("switch.desk"), control("switch.desk"), control("light.desk")] });
+    const hass = window.makeHass();
+    hass.states["switch.desk"].state = "on";
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const snapshot = () => ({
+      listeners: native.listenerCount,
+      features: card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!._config.features!.length,
+    });
+    const initial = snapshot();
+    enabled = false;
+    native.notify();
+    await Promise.resolve();
+    const notified = snapshot();
+    card.preview = true;
+    const preview = snapshot();
+    card.preview = false;
+    card.remove();
+    enabled = true;
+    native.notify();
+    await Promise.resolve();
+    const detached = snapshot();
+    document.body.append(card);
+    await Promise.resolve();
+    const reconnected = snapshot();
+    card.setConfig({ entity: "sensor.progress" });
+    const reset = snapshot();
+    card.remove();
+    return { initial, notified, preview, detached, reconnected, reset };
+  });
+  assert.deepEqual(result, {
+    initial: { listeners: 2, features: 2 }, notified: { listeners: 2, features: 0 },
+    preview: { listeners: 2, features: 3 }, detached: { listeners: 0, features: 0 },
+    reconnected: { listeners: 2, features: 2 }, reset: { listeners: 0, features: 0 },
+  });
 });
 
 test("editor lazily mounts visibility editor, preserves conditions and removes empty lists", async () => {

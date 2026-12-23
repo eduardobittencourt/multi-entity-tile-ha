@@ -306,6 +306,18 @@
     "themes",
     "connection"
   ];
+  var personIdsByStates = /* @__PURE__ */ new WeakMap();
+  function personIds(states) {
+    let ids = personIdsByStates.get(states);
+    if (!ids) {
+      ids = Object.keys(states).filter((id) => id.startsWith("person."));
+      personIdsByStates.set(states, ids);
+    }
+    return ids;
+  }
+  function isEntityLimit(value) {
+    return isEntityId(value) && Number.isNaN(Number(value));
+  }
   function collectVisibilityMeta(conditions, fallbackEntity, entities) {
     let hasLocation = false;
     let usesCurrentEntity = false;
@@ -322,7 +334,7 @@
           if (isEntityId(fallbackEntity)) entities.add(fallbackEntity);
         }
         for (const limit of [item.above, item.below]) {
-          if (isEntityId(limit)) entities.add(limit);
+          if (isEntityLimit(limit)) entities.add(limit);
         }
         if (Array.isArray(item.conditions)) walk(item.conditions);
       }
@@ -340,54 +352,71 @@
       if (Array.isArray(item.conditions)) collectMediaQueries(item.conditions, queries);
     }
   }
+  function evaluateGroup(items, mode, evaluate) {
+    if (!Array.isArray(items) || !items.length) return void 0;
+    const decisive = mode === "or";
+    let unknown = false;
+    for (const item of items) {
+      const result = evaluate(item);
+      if (result === decisive) return decisive;
+      if (result === void 0) unknown = true;
+    }
+    return unknown ? void 0 : !decisive;
+  }
+  function conditionEntities(condition, contextEntity) {
+    if (condition.entity_id === null || condition.entity === null) return void 0;
+    const ids = condition.entity_id ?? condition.entity ?? contextEntity;
+    const list = Array.isArray(ids) ? ids : [ids];
+    return list.every(isEntityId) ? list : void 0;
+  }
   function evaluateStateCondition(condition, hass, contextEntity) {
-    const entityIds = [condition.entity_id ?? condition.entity ?? contextEntity].flat().filter((id) => Boolean(id));
-    if (!entityIds.length) return false;
-    return entityIds.every((entityId) => {
-      const stateObj = hass?.states?.[entityId];
-      const current = stateObj ? stateObj.state : void 0;
-      if (condition.state !== void 0) {
-        const expected = Array.isArray(condition.state) ? condition.state : [condition.state];
-        return expected.includes(current);
-      }
-      if (condition.state_not !== void 0) {
-        const forbidden = Array.isArray(condition.state_not) ? condition.state_not : [condition.state_not];
-        return current !== void 0 && !forbidden.includes(current);
-      }
-      return false;
+    const positive = condition.state !== void 0;
+    const expected = positive ? condition.state : condition.state_not;
+    const values = Array.isArray(expected) ? expected : [expected];
+    if (!values.length || !values.every((value) => typeof value === "string")) return void 0;
+    return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
+      const current = hass.states[id]?.state;
+      if (current === void 0) return void 0;
+      return positive ? values.includes(current) : !values.includes(current);
     });
   }
+  function finiteNumber(value) {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return void 0;
+    const number = Number(value);
+    return Number.isFinite(number) ? number : void 0;
+  }
   function evaluateNumericCondition(condition, hass, contextEntity) {
-    const entityIds = [condition.entity_id ?? condition.entity ?? contextEntity].flat().filter((id) => Boolean(id));
-    if (!entityIds.length || condition.above === void 0 && condition.below === void 0) return false;
-    const bound = (limit) => typeof limit === "string" && isEntityId(limit) ? Number(hass?.states?.[limit]?.state) : Number(limit);
-    return entityIds.every((entityId) => {
-      const value = Number(hass?.states?.[entityId]?.state);
-      if (!Number.isFinite(value)) return false;
-      if (condition.above !== void 0 && !(value > bound(condition.above))) return false;
-      if (condition.below !== void 0 && !(value < bound(condition.below))) return false;
-      return true;
+    if (condition.above === void 0 && condition.below === void 0) return void 0;
+    const bound = (limit) => finiteNumber(isEntityLimit(limit) ? hass.states[limit]?.state : limit);
+    const above = condition.above === void 0 ? -Infinity : bound(condition.above);
+    const below = condition.below === void 0 ? Infinity : bound(condition.below);
+    if (above === void 0 || below === void 0) return void 0;
+    return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
+      const value = finiteNumber(hass.states[id]?.state);
+      return value === void 0 ? void 0 : value > above && value < below;
     });
   }
   function evaluateFallbackCondition(condition, hass, contextEntity) {
-    if (!condition || typeof condition !== "object") return true;
+    if (!condition || typeof condition !== "object") return void 0;
     switch (condition.condition) {
       case "state":
         return evaluateStateCondition(condition, hass, contextEntity);
       case "numeric_state":
         return evaluateNumericCondition(condition, hass, contextEntity);
       case "user":
-        return Array.isArray(condition.users) && Boolean(hass?.user?.id) && condition.users.includes(hass.user.id);
+        if (!hass.user?.id || !Array.isArray(condition.users) || !condition.users.length || !condition.users.every((id) => typeof id === "string" && id)) return void 0;
+        return condition.users.includes(hass.user.id);
       case "screen":
-        return typeof condition.media_query === "string" && typeof window.matchMedia === "function" ? window.matchMedia(condition.media_query).matches : true;
+        return typeof condition.media_query === "string" && condition.media_query.trim() && typeof window.matchMedia === "function" ? window.matchMedia(condition.media_query).matches : void 0;
       case "and":
-        return Array.isArray(condition.conditions) && condition.conditions.every((item) => evaluateFallbackCondition(item, hass, contextEntity));
       case "or":
-        return Array.isArray(condition.conditions) && condition.conditions.some((item) => evaluateFallbackCondition(item, hass, contextEntity));
-      case "not":
-        return Array.isArray(condition.conditions) && condition.conditions.every((item) => !evaluateFallbackCondition(item, hass, contextEntity));
+      case "not": {
+        const mode = condition.condition === "and" ? "and" : "or";
+        const result = evaluateGroup(condition.conditions, mode, (item) => evaluateFallbackCondition(item, hass, contextEntity));
+        return condition.condition === "not" && result !== void 0 ? !result : result;
+      }
       default:
-        return true;
+        return void 0;
     }
   }
   function registerVisibilityObserver() {
@@ -468,8 +497,9 @@
         this.#notify();
       }
       get visible() {
-        if (!this.#visibility?.length || !this.#hass) return true;
-        return this.#visibility.every((item) => evaluateFallbackCondition(item, this.#hass, this.#entityId));
+        if (!this.#visibility?.length) return true;
+        const hass = this.#hass;
+        return !!hass && this.#visibility.every((item) => evaluateFallbackCondition(item, hass, this.#entityId) === true);
       }
       #bindMedia() {
         this.#unbindMedia();
@@ -881,10 +911,8 @@
     #visibilityEntitiesChanged(previous, hass) {
       if (this.#visibilityEntityIds.some((id) => hass.states[id] !== previous.states[id])) return true;
       if (!this.#hasLocationVisibility) return false;
-      for (const id of Object.keys(hass.states)) {
-        if (id.startsWith("person.") && hass.states[id] !== previous.states[id]) return true;
-      }
-      return false;
+      const ids = personIds(hass.states);
+      return ids.length !== personIds(previous.states).length || ids.some((id) => hass.states[id] !== previous.states[id]);
     }
     set hass(hass) {
       const previous = this.#hass;

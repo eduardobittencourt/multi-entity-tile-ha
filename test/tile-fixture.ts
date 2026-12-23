@@ -1,5 +1,5 @@
 import type { FixtureElement } from "./types.ts";
-import type { CardConfig, HomeAssistant, StateObject } from "../src/types.ts";
+import type { CardConfig, HomeAssistant, StateObject, VisibilityCondition } from "../src/types.ts";
 const featureTypes: Record<string, string[]> = {
   "button.start": ["button"],
   "sensor.progress": ["bar-gauge"],
@@ -17,6 +17,38 @@ window.makeHass = ({ language = "en" } = {}) => ({
   formatEntityName: ({ entity_id }: StateObject) => entity_id,
   localize: (key: string) => key,
 });
+
+// Opt in before configuring the first conditional control. Other tests exercise the fallback.
+window.installNativeVisibility = (evaluate) => {
+  const listeners = new Set<ConditionalMixin>();
+  class ConditionalMixin extends HTMLElement {
+    declare hass?: HomeAssistant;
+    declare _config?: { visibility: VisibilityCondition[] };
+    declare _conditionContext?: { entity_id?: string };
+    declare _updateVisibility: () => void;
+
+    connectedCallback() {
+      this.setupConditionalListeners();
+    }
+
+    disconnectedCallback() {
+      listeners.delete(this);
+    }
+
+    setupConditionalListeners() {
+      if (this.isConnected && this.hass && this._config) listeners.add(this);
+    }
+
+    _conditionsVisible() {
+      return !this._config || !this.hass || evaluate(this._config.visibility, this.hass, this._conditionContext?.entity_id);
+    }
+  }
+  customElements.define("hui-card", class extends ConditionalMixin {});
+  return {
+    get listenerCount() { return listeners.size; },
+    notify() { for (const listener of listeners) listener._updateVisibility(); },
+  };
+};
 
 customElements.define("hui-card-features-editor", class extends HTMLElement {
   declare context: { entity_id: string };

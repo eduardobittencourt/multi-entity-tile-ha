@@ -32,6 +32,12 @@
 - When `hui-card`'s internal condition mixin is unavailable (for example in
   minimal test harnesses or changed frontend builds), per-control visibility
   falls back to an evaluator supporting `state`, `numeric_state`, `user`,
-  `screen`, `and`, `or`, and `not`.
+  `screen`, `and`, `or`, and `not`. In this mode, a control stays hidden
+  until the evaluator can confirm its visibility. Unsupported conditions,
+  missing entities, and unavailable numeric inputs produce an unknown result.
+  Negating an unknown result still leaves it unknown. An `or` group with a
+  matching condition is true even if another condition is unknown, and an
+  `and` group with a failing condition is false. Editor preview always shows
+  all controls.
 - Browser and Companion App caching can keep an older module loaded after an
   upgrade until the frontend is reloaded.

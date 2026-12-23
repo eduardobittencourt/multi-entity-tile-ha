@@ -327,6 +327,23 @@ const commonHassKeys = [
   "connected", "themes", "connection",
 ];
 
+// HA shares immutable state snapshots across cards. Enumerate each snapshot only once.
+const personIdsByStates = new WeakMap<HomeAssistant["states"], string[]>();
+
+function personIds(states: HomeAssistant["states"]) {
+  let ids = personIdsByStates.get(states);
+  if (!ids) {
+    ids = Object.keys(states).filter((id) => id.startsWith("person."));
+    personIdsByStates.set(states, ids);
+  }
+  return ids;
+}
+
+function isEntityLimit(value: unknown): value is string {
+  // Quoted decimals such as "0.5" also match the entity ID pattern.
+  return isEntityId(value) && Number.isNaN(Number(value));
+}
+
 function collectVisibilityMeta(conditions: VisibilityCondition[] | undefined, fallbackEntity: string | undefined, entities: Set<string>) {
   let hasLocation = false;
   let usesCurrentEntity = false;
@@ -343,7 +360,7 @@ function collectVisibilityMeta(conditions: VisibilityCondition[] | undefined, fa
         if (isEntityId(fallbackEntity)) entities.add(fallbackEntity);
       }
       for (const limit of [item.above, item.below]) {
-        if (isEntityId(limit)) entities.add(limit);
+        if (isEntityLimit(limit)) entities.add(limit);
       }
       if (Array.isArray(item.conditions)) walk(item.conditions);
     }
@@ -363,61 +380,82 @@ function collectMediaQueries(conditions: VisibilityCondition[] | undefined, quer
   }
 }
 
-function evaluateStateCondition(condition: VisibilityCondition, hass: HomeAssistant | undefined, contextEntity?: string) {
-  const entityIds = [condition.entity_id ?? condition.entity ?? contextEntity].flat().filter((id): id is string => Boolean(id));
-  if (!entityIds.length) return false;
-  return entityIds.every((entityId) => {
-    const stateObj = hass?.states?.[entityId];
-    const current = stateObj ? stateObj.state : undefined;
-    if (condition.state !== undefined) {
-      const expected = Array.isArray(condition.state) ? condition.state : [condition.state];
-      return (expected as (string | undefined)[]).includes(current);
-    }
-    if (condition.state_not !== undefined) {
-      const forbidden = Array.isArray(condition.state_not) ? condition.state_not : [condition.state_not];
-      return current !== undefined && !forbidden.includes(current);
-    }
-    return false;
+// Undefined means the fallback cannot determine the result, even under negation.
+type ConditionResult = boolean | undefined;
+
+function evaluateGroup<T>(items: T[] | undefined, mode: "and" | "or", evaluate: (item: T) => ConditionResult): ConditionResult {
+  if (!Array.isArray(items) || !items.length) return undefined;
+  const decisive = mode === "or";
+  let unknown = false;
+  for (const item of items) {
+    const result = evaluate(item);
+    if (result === decisive) return decisive;
+    if (result === undefined) unknown = true;
+  }
+  return unknown ? undefined : !decisive;
+}
+
+function conditionEntities(condition: VisibilityCondition, contextEntity?: string) {
+  if (condition.entity_id === null || condition.entity === null) return undefined;
+  const ids = condition.entity_id ?? condition.entity ?? contextEntity;
+  const list = Array.isArray(ids) ? ids : [ids];
+  return list.every(isEntityId) ? list : undefined;
+}
+
+function evaluateStateCondition(condition: VisibilityCondition, hass: HomeAssistant, contextEntity?: string) {
+  // Saved configurations can contain both fields. Validate state first without falling back on malformed values.
+  const positive = condition.state !== undefined;
+  const expected = positive ? condition.state : condition.state_not;
+  const values = Array.isArray(expected) ? expected : [expected];
+  if (!values.length || !values.every((value) => typeof value === "string")) return undefined;
+  return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
+    const current = hass.states[id]?.state;
+    if (current === undefined) return undefined;
+    return positive ? values.includes(current) : !values.includes(current);
   });
 }
 
-function evaluateNumericCondition(condition: VisibilityCondition, hass: HomeAssistant | undefined, contextEntity?: string) {
-  const entityIds = [condition.entity_id ?? condition.entity ?? contextEntity].flat().filter((id): id is string => Boolean(id));
-  if (!entityIds.length || (condition.above === undefined && condition.below === undefined)) return false;
-  const bound = (limit: string | number) => (typeof limit === "string" && isEntityId(limit)
-    ? Number(hass?.states?.[limit]?.state) : Number(limit));
-  return entityIds.every((entityId) => {
-    const value = Number(hass?.states?.[entityId]?.state);
-    if (!Number.isFinite(value)) return false;
-    if (condition.above !== undefined && !(value > bound(condition.above))) return false;
-    if (condition.below !== undefined && !(value < bound(condition.below))) return false;
-    return true;
+function finiteNumber(value: unknown) {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+function evaluateNumericCondition(condition: VisibilityCondition, hass: HomeAssistant, contextEntity?: string) {
+  if (condition.above === undefined && condition.below === undefined) return undefined;
+  const bound = (limit: string | number) => finiteNumber(isEntityLimit(limit) ? hass.states[limit]?.state : limit);
+  const above = condition.above === undefined ? -Infinity : bound(condition.above);
+  const below = condition.below === undefined ? Infinity : bound(condition.below);
+  if (above === undefined || below === undefined) return undefined;
+  return evaluateGroup(conditionEntities(condition, contextEntity), "and", (id) => {
+    const value = finiteNumber(hass.states[id]?.state);
+    return value === undefined ? undefined : value > above && value < below;
   });
 }
 
-function evaluateFallbackCondition(condition: VisibilityCondition, hass: HomeAssistant | undefined, contextEntity?: string): boolean {
-  if (!condition || typeof condition !== "object") return true;
+function evaluateFallbackCondition(condition: VisibilityCondition, hass: HomeAssistant, contextEntity?: string): ConditionResult {
+  if (!condition || typeof condition !== "object") return undefined;
   switch (condition.condition) {
     case "state":
       return evaluateStateCondition(condition, hass, contextEntity);
     case "numeric_state":
       return evaluateNumericCondition(condition, hass, contextEntity);
     case "user":
-      return Array.isArray(condition.users) && Boolean(hass?.user?.id) && condition.users.includes(hass!.user!.id);
+      if (!hass.user?.id || !Array.isArray(condition.users) || !condition.users.length ||
+          !condition.users.every((id) => typeof id === "string" && id)) return undefined;
+      return condition.users.includes(hass.user.id);
     case "screen":
-      return typeof condition.media_query === "string" && typeof window.matchMedia === "function"
-        ? window.matchMedia(condition.media_query).matches : true;
+      return typeof condition.media_query === "string" && condition.media_query.trim() && typeof window.matchMedia === "function"
+        ? window.matchMedia(condition.media_query).matches : undefined;
     case "and":
-      return Array.isArray(condition.conditions) &&
-        condition.conditions.every((item) => evaluateFallbackCondition(item, hass, contextEntity));
     case "or":
-      return Array.isArray(condition.conditions) &&
-        condition.conditions.some((item) => evaluateFallbackCondition(item, hass, contextEntity));
-    case "not":
-      return Array.isArray(condition.conditions) &&
-        condition.conditions.every((item) => !evaluateFallbackCondition(item, hass, contextEntity));
+    case "not": {
+      const mode = condition.condition === "and" ? "and" : "or";
+      const result = evaluateGroup(condition.conditions, mode, (item) => evaluateFallbackCondition(item, hass, contextEntity));
+      return condition.condition === "not" && result !== undefined ? !result : result;
+    }
     default:
-      return true;
+      return undefined;
   }
 }
 
@@ -515,8 +553,9 @@ function registerVisibilityObserver() {
     }
 
     get visible() {
-      if (!this.#visibility?.length || !this.#hass) return true;
-      return this.#visibility.every((item) => evaluateFallbackCondition(item, this.#hass, this.#entityId));
+      if (!this.#visibility?.length) return true;
+      const hass = this.#hass;
+      return !!hass && this.#visibility.every((item) => evaluateFallbackCondition(item, hass, this.#entityId) === true);
     }
 
     #bindMedia() {
@@ -976,10 +1015,9 @@ class MultiEntityTile extends HTMLElement {
   #visibilityEntitiesChanged(previous: HomeAssistant, hass: HomeAssistant) {
     if (this.#visibilityEntityIds.some((id) => hass.states[id] !== previous.states[id])) return true;
     if (!this.#hasLocationVisibility) return false;
-    for (const id of Object.keys(hass.states)) {
-      if (id.startsWith("person.") && hass.states[id] !== previous.states[id]) return true;
-    }
-    return false;
+    const ids = personIds(hass.states);
+    return ids.length !== personIds(previous.states).length ||
+      ids.some((id) => hass.states[id] !== previous.states[id]);
   }
 
   set hass(hass: HomeAssistant | undefined) {
