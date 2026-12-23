@@ -1497,12 +1497,12 @@ function createEditorTemplates() {
   return { editorTemplate, rowTemplate, stateDetailTemplate, detailTemplate };
 }
 
-class MultiEntityTileEditor extends HTMLElement {
-  static #templateCache: ReturnType<typeof createEditorTemplates> | undefined;
+let editorTemplates: ReturnType<typeof createEditorTemplates> | undefined;
 
+class MultiEntityTileEditor extends HTMLElement {
   get #templates() {
-    MultiEntityTileEditor.#templateCache ??= createEditorTemplates();
-    return MultiEntityTileEditor.#templateCache;
+    editorTemplates ??= createEditorTemplates();
+    return editorTemplates;
   }
 
   #hass: HomeAssistant | undefined;

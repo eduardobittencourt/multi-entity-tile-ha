@@ -1373,11 +1373,11 @@
 `;
     return { editorTemplate, rowTemplate, stateDetailTemplate, detailTemplate };
   }
-  var MultiEntityTileEditor = class _MultiEntityTileEditor extends HTMLElement {
-    static #templateCache;
+  var editorTemplates;
+  var MultiEntityTileEditor = class extends HTMLElement {
     get #templates() {
-      _MultiEntityTileEditor.#templateCache ??= createEditorTemplates();
-      return _MultiEntityTileEditor.#templateCache;
+      editorTemplates ??= createEditorTemplates();
+      return editorTemplates;
     }
     #hass;
     #lang = resolveLanguage();
