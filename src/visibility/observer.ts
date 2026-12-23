@@ -99,7 +99,7 @@ export function registerVisibilityObserver() {
   const registered = customElements.get(visibilityTag);
   if (registered) return typeof registered.prototype._conditionsVisible === "function";
   const HuiCard = customElements.get("hui-card");
-  const Mixin = HuiCard && Object.getPrototypeOf(HuiCard) as { new(): ConditionalElement };
+  const Mixin = HuiCard && Object.getPrototypeOf(HuiCard) as new () => ConditionalElement;
   if (typeof Mixin?.prototype?._conditionsVisible === "function" &&
       typeof Mixin?.prototype?.setupConditionalListeners === "function") {
     customElements.define(visibilityTag, class extends Mixin {

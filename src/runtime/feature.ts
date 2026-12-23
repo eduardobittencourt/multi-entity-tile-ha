@@ -5,22 +5,22 @@ import { featureTag } from "../tags.ts";
 // The saved control snapshot survives a visibility remount. Keep its current button's refresh callback.
 const pendingLegacyActions = new WeakMap<LegacyControl, () => void>();
 
+function toggleService(domain: string, state: string) {
+  if (domain === "lock") {
+    if (state === "locked") return ["lock", "unlock"];
+    if (state === "unlocked") return ["lock", "lock"];
+  } else {
+    if (state === "on") return [domain, "turn_off"];
+    if (state === "off") return [domain, "turn_on"];
+  }
+}
+
 function serviceFor(control: LegacyControl, stateObj?: StateObject) {
   if (!stateObj || stateObj.state === "unavailable") return;
   const domain = control.entity.split(".")[0];
   if (!control.type || control.type === "button") return [domain, pressServices[domain]];
-  switch (control.type) {
-    case "action":
-      return control.perform_action.split(".");
-    case "toggle":
-      if (domain === "lock") {
-        if (stateObj.state === "locked") return ["lock", "unlock"];
-        if (stateObj.state === "unlocked") return ["lock", "lock"];
-      } else {
-        if (stateObj.state === "on") return [domain, "turn_off"];
-        if (stateObj.state === "off") return [domain, "turn_on"];
-      }
-  }
+  if (control.type === "action") return control.perform_action.split(".");
+  if (control.type === "toggle") return toggleService(domain, stateObj.state);
 }
 
 type EntityFeature = { entity: string } & (

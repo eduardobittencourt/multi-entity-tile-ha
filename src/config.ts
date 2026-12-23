@@ -85,6 +85,6 @@ export function sameConfig(previous: unknown, next: unknown): boolean {
 }
 
 export function featurePosition(config?: CardConfig) {
-  return config?.vertical ? "bottom" :
-    config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
+  if (config?.vertical) return "bottom";
+  return config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
 }

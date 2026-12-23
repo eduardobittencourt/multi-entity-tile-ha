@@ -151,8 +151,8 @@
     return String(raw).toLowerCase().startsWith("pt") ? "pt-BR" : "en";
   }
   function getStrings(hassOrLang) {
-    const lang = typeof hassOrLang === "string" && Object.hasOwn(translations, hassOrLang) ? hassOrLang : resolveLanguage(typeof hassOrLang === "string" ? void 0 : hassOrLang);
-    return translations[lang];
+    if (typeof hassOrLang !== "string") return translations[resolveLanguage(hassOrLang)];
+    return translations[Object.hasOwn(translations, hassOrLang) ? hassOrLang : resolveLanguage()];
   }
   function localizeHa(hass, keys, fallback) {
     if (typeof hass?.localize !== "function") return fallback;
@@ -317,7 +317,8 @@
     return keys.length === Object.keys(next).filter((key) => next[key] !== void 0).length && keys.every((key) => Object.hasOwn(next, key) && sameConfig(previous[key], next[key]));
   }
   function featurePosition(config) {
-    return config?.vertical ? "bottom" : config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
+    if (config?.vertical) return "bottom";
+    return config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
   }
 
   // src/editor/schema.ts
@@ -674,21 +675,40 @@
   var visibilityEditorLoader;
   function loadVisibilityEditor() {
     if (customElements.get("hui-card-visibility-editor")) return Promise.resolve(true);
-    if (!visibilityEditorLoader) {
-      visibilityEditorLoader = (async () => {
-        if (typeof window.loadCardHelpers !== "function") return false;
-        const helpers = await window.loadCardHelpers();
-        helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
-        await customElements.whenDefined("hui-conditional-card");
-        const Conditional = customElements.get("hui-conditional-card");
-        if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
-        return Boolean(customElements.get("hui-card-visibility-editor"));
-      })().catch(() => {
-        visibilityEditorLoader = void 0;
-        return false;
-      });
-    }
+    visibilityEditorLoader ??= (async () => {
+      if (typeof window.loadCardHelpers !== "function") return false;
+      const helpers = await window.loadCardHelpers();
+      helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
+      await customElements.whenDefined("hui-conditional-card");
+      const Conditional = customElements.get("hui-conditional-card");
+      if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
+      return Boolean(customElements.get("hui-card-visibility-editor"));
+    })().catch(() => {
+      visibilityEditorLoader = void 0;
+      return false;
+    });
     return visibilityEditorLoader;
+  }
+  function controlDraft(value, kind) {
+    const control = { ...value, type: kind };
+    delete control.row;
+    if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
+    for (const key of Object.keys(control)) {
+      if (control[key] === void 0 || control[key] === "") delete control[key];
+    }
+    return control;
+  }
+  function syncVisibilityEditor(editor, control) {
+    if (editor.entityId !== control.entity) editor.entityId = control.entity;
+    if (!sameConfig(editor.config?.visibility, control.visibility)) {
+      editor.config = control.visibility?.length ? { visibility: control.visibility } : {};
+    }
+  }
+  function syncFeatureEditor(picker, control) {
+    if (picker.context.entity_id !== control.entity) picker.context = { entity_id: control.entity };
+    const features = control.features ?? [];
+    if (Array.isArray(features) && picker.features !== features) picker.features = features;
+    return features;
   }
   function validateFeatureSupport(picker, control, lang = resolveLanguage()) {
     const { errors } = getStrings(lang);
@@ -1181,41 +1201,28 @@
       secondary.hidden = !label || !description;
       requiredElement(detail, ".visibility-summary").textContent = localizedVisibilityLabel(count, this.#hass, this.#lang);
     }
+    #clearFeatures(entry, entity, hint) {
+      hint.hidden = true;
+      if (!entry.committed) return;
+      if (entity !== entry.committed.entity) {
+        hint.textContent = getStrings(this.#lang).errors.pending_replacement;
+        hint.hidden = false;
+        return;
+      }
+      entry.committed = void 0;
+      this.#publishControls();
+    }
     #updateEntry(entry, value) {
       if (!this.#entries.includes(entry)) return;
-      const control = { ...value, type: entry.kind };
-      delete control.row;
-      if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
-      for (const key of Object.keys(control)) {
-        if (control[key] === void 0 || control[key] === "") delete control[key];
-      }
+      const control = controlDraft(value, entry.kind);
       const hint = requiredElement(entry.detail, ".hint");
       entry.form.data = control;
       this.#describe(entry, control);
-      if (entry.visibilityEditor) {
-        if (entry.visibilityEditor.entityId !== control.entity) {
-          entry.visibilityEditor.entityId = control.entity;
-        }
-        if (!sameConfig(entry.visibilityEditor.config?.visibility, control.visibility)) {
-          entry.visibilityEditor.config = control.visibility?.length ? { visibility: control.visibility } : {};
-        }
-      }
+      if (entry.visibilityEditor) syncVisibilityEditor(entry.visibilityEditor, control);
       if (entry.featureEditor) {
-        const picker = entry.featureEditor;
-        if (picker.context.entity_id !== control.entity) picker.context = { entity_id: control.entity };
-        const features = control.features ?? [];
-        if (Array.isArray(features) && picker.features !== features) picker.features = features;
+        const features = syncFeatureEditor(entry.featureEditor, control);
         if (isEntityId(control.entity) && Array.isArray(features) && !features.length) {
-          hint.hidden = true;
-          if (entry.committed) {
-            if (control.entity !== entry.committed.entity) {
-              hint.textContent = getStrings(this.#lang).errors.pending_replacement;
-              hint.hidden = false;
-              return;
-            }
-            entry.committed = void 0;
-            this.#publishControls();
-          }
+          this.#clearFeatures(entry, control.entity, hint);
           return;
         }
       }
@@ -1287,22 +1294,21 @@
 
   // src/runtime/feature.ts
   var pendingLegacyActions = /* @__PURE__ */ new WeakMap();
+  function toggleService(domain, state) {
+    if (domain === "lock") {
+      if (state === "locked") return ["lock", "unlock"];
+      if (state === "unlocked") return ["lock", "lock"];
+    } else {
+      if (state === "on") return [domain, "turn_off"];
+      if (state === "off") return [domain, "turn_on"];
+    }
+  }
   function serviceFor(control, stateObj) {
     if (!stateObj || stateObj.state === "unavailable") return;
     const domain = control.entity.split(".")[0];
     if (!control.type || control.type === "button") return [domain, pressServices[domain]];
-    switch (control.type) {
-      case "action":
-        return control.perform_action.split(".");
-      case "toggle":
-        if (domain === "lock") {
-          if (stateObj.state === "locked") return ["lock", "unlock"];
-          if (stateObj.state === "unlocked") return ["lock", "lock"];
-        } else {
-          if (stateObj.state === "on") return [domain, "turn_off"];
-          if (stateObj.state === "off") return [domain, "turn_on"];
-        }
-    }
+    if (control.type === "action") return control.perform_action.split(".");
+    if (control.type === "toggle") return toggleService(domain, stateObj.state);
   }
   function entityFeature(entity, feature, control) {
     return { type: `custom:${featureTag}`, entity, feature, control };
@@ -1398,6 +1404,33 @@
 
   // src/runtime/tile-renderer.ts
   var inlineColumns = 3;
+  function defaultStateSources(config, iconEntity) {
+    if (iconEntity === config.entity) return;
+    if (config.state_content === void 0) return [{ entity: config.entity }];
+    return [config.state_content].flat().map((attribute) => ({ entity: config.entity, attribute }));
+  }
+  function configureStates(tile, sources) {
+    if (sources === void 0) return;
+    const nativeState = sources.length > 0 && sources.every(({ entity, label }) => entity === tile.entity && !label) && (sources.length === 1 || sources.every(({ attribute }) => attribute));
+    const alternateStates = !tile.hide_state && !nativeState ? sources : void 0;
+    tile.hide_state ||= !nativeState;
+    if (nativeState) {
+      const content = sources.map(({ attribute }) => attribute).filter((value) => Boolean(value));
+      tile.state_content = content.length ? content : void 0;
+    }
+    return alternateStates;
+  }
+  function configureMoreInfo(tile, options, moreInfoEntity) {
+    const target = moreInfoEntity || (tile.entity !== options.entity ? options.entity : void 0);
+    if (!target) return;
+    if (!options.tap_action) tile.tap_action = { action: "more-info", entity: target };
+    for (const actionKey of ["tap_action", "hold_action", "double_tap_action"]) {
+      const action = tile[actionKey];
+      if (action?.action === "more-info" && !action.entity) {
+        tile[actionKey] = { ...action, entity: target };
+      }
+    }
+  }
   function createTileRenderer(Tile) {
     return class extends Tile {
       #sources;
@@ -1419,8 +1452,7 @@
       configure(config) {
         const { controls = [], states, title_entity, icon_entity, more_info_entity, ...options } = config;
         const iconEntity = icon_entity || config.entity;
-        const stateSources = states ?? (iconEntity === config.entity ? void 0 : config.state_content === void 0 ? [{ entity: config.entity }] : [config.state_content].flat().map((attribute) => ({ entity: config.entity, attribute })));
-        const nativeState = stateSources?.length && stateSources.every(({ entity, label }) => entity === iconEntity && !label) && (stateSources.length === 1 || stateSources.every(({ attribute }) => attribute));
+        const stateSources = states ?? defaultStateSources(config, iconEntity);
         const features = (config.features ?? []).map((feature) => iconEntity === config.entity ? feature : entityFeature(config.entity, feature));
         for (const control of controls) {
           if (control.type === "native") {
@@ -1436,38 +1468,22 @@
           features,
           features_position: featurePosition(config)
         };
-        if (stateSources !== void 0) {
-          nativeConfig.hide_state = config.hide_state || !nativeState;
-          if (nativeState) {
-            const content = stateSources.map(({ attribute }) => attribute).filter((value) => Boolean(value));
-            nativeConfig.state_content = content.length ? content : void 0;
-          }
-        }
-        const moreInfoTarget = more_info_entity || (iconEntity !== config.entity ? config.entity : void 0);
-        if (moreInfoTarget) {
-          if (!config.tap_action) {
-            nativeConfig.tap_action = { action: "more-info", entity: moreInfoTarget };
-          }
-          for (const actionKey of ["tap_action", "hold_action", "double_tap_action"]) {
-            const action = nativeConfig[actionKey];
-            if (action?.action === "more-info" && !action.entity) {
-              nativeConfig[actionKey] = { ...action, entity: moreInfoTarget };
-            }
-          }
-        }
+        const alternateStates = configureStates(nativeConfig, stateSources);
+        configureMoreInfo(nativeConfig, options, more_info_entity);
         super.setConfig(nativeConfig);
         this.#sources = {
           title_entity: title_entity || config.entity,
           name: config.name,
           time_format: config.time_format,
-          alternateStates: !config.hide_state && !nativeState ? stateSources : void 0
+          alternateStates
         };
       }
       willUpdate(changed) {
         const config = this.#sources;
         if (this.hass && this._config && config && config.title_entity !== this._config.entity) {
           const state = this.hass.states[config.title_entity];
-          this._config.name = state ? this.hass.formatEntityName(state, config.name) : typeof config.name === "string" ? config.name : config.title_entity;
+          const fallback = typeof config.name === "string" ? config.name : config.title_entity;
+          this._config.name = state ? this.hass.formatEntityName(state, config.name) : fallback;
         }
         super.willUpdate(changed);
       }

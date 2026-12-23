@@ -159,10 +159,8 @@ export function resolveLanguage(hass?: HomeAssistant): Language {
 }
 
 export function getStrings(hassOrLang?: HomeAssistant | string) {
-  const lang = typeof hassOrLang === "string" && Object.hasOwn(translations, hassOrLang)
-    ? hassOrLang as Language
-    : resolveLanguage(typeof hassOrLang === "string" ? undefined : hassOrLang);
-  return translations[lang];
+  if (typeof hassOrLang !== "string") return translations[resolveLanguage(hassOrLang)];
+  return translations[Object.hasOwn(translations, hassOrLang) ? hassOrLang as Language : resolveLanguage()];
 }
 
 export function localizeHa(hass: HomeAssistant | undefined, keys: string | string[], fallback: string | undefined) {

@@ -20,21 +20,43 @@ let visibilityEditorLoader: Promise<boolean> | undefined;
 
 function loadVisibilityEditor() {
   if (customElements.get("hui-card-visibility-editor")) return Promise.resolve(true);
-  if (!visibilityEditorLoader) {
-    visibilityEditorLoader = (async () => {
-      if (typeof window.loadCardHelpers !== "function") return false;
-      const helpers = await window.loadCardHelpers();
-      helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
-      await customElements.whenDefined("hui-conditional-card");
-      const Conditional = customElements.get("hui-conditional-card") as (CustomElementConstructor & { getConfigElement?(): Promise<HTMLElement> }) | undefined;
-      if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
-      return Boolean(customElements.get("hui-card-visibility-editor"));
-    })().catch(() => {
-      visibilityEditorLoader = undefined;
-      return false;
-    });
-  }
+  visibilityEditorLoader ??= (async () => {
+    if (typeof window.loadCardHelpers !== "function") return false;
+    const helpers = await window.loadCardHelpers();
+    helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
+    await customElements.whenDefined("hui-conditional-card");
+    const Conditional = customElements.get("hui-conditional-card") as (CustomElementConstructor & { getConfigElement?(): Promise<HTMLElement> }) | undefined;
+    if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
+    return Boolean(customElements.get("hui-card-visibility-editor"));
+  })().catch(() => {
+    visibilityEditorLoader = undefined;
+    return false;
+  });
   return visibilityEditorLoader;
+}
+
+function controlDraft(value: FormDraft, kind: ControlEntry["kind"]) {
+  const control: FormDraft = { ...value, type: kind };
+  delete control.row;
+  if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
+  for (const key of Object.keys(control)) {
+    if (control[key] === undefined || control[key] === "") delete control[key];
+  }
+  return control;
+}
+
+function syncVisibilityEditor(editor: HAElement, control: ControlDraft) {
+  if (editor.entityId !== control.entity) editor.entityId = control.entity;
+  if (!sameConfig(editor.config?.visibility, control.visibility)) {
+    editor.config = control.visibility?.length ? { visibility: control.visibility } : {};
+  }
+}
+
+function syncFeatureEditor(picker: HAElement, control: ControlDraft) {
+  if (picker.context.entity_id !== control.entity) picker.context = { entity_id: control.entity };
+  const features = control.features ?? [];
+  if (Array.isArray(features) && picker.features !== features) picker.features = features;
+  return features;
 }
 
 function validateFeatureSupport(picker: HAElement, control: NativeControl, lang = resolveLanguage()) {
@@ -76,20 +98,20 @@ export class MultiEntityTileEditor extends HTMLElement {
   #hass: HomeAssistant | undefined;
   #lang = resolveLanguage();
   #config!: CardConfig;
-  #mainView: HAElement;
-  #subView: HAElement;
-  #backButton: HAElement;
-  #subTitle: HAElement;
-  #subBody: HAElement;
-  #statesPanel: HAElement;
-  #controlsPanel: HAElement;
-  #form: HAElement;
-  #interactionsForm: HAElement;
-  #featuresForm: HAElement;
-  #hint: HAElement;
-  #stateList: HAElement;
+  readonly #mainView: HAElement;
+  readonly #subView: HAElement;
+  readonly #backButton: HAElement;
+  readonly #subTitle: HAElement;
+  readonly #subBody: HAElement;
+  readonly #statesPanel: HAElement;
+  readonly #controlsPanel: HAElement;
+  readonly #form: HAElement;
+  readonly #interactionsForm: HAElement;
+  readonly #featuresForm: HAElement;
+  readonly #hint: HAElement;
+  readonly #stateList: HAElement;
   #stateEntries: StateEntry[] = [];
-  #list: HAElement;
+  readonly #list: HAElement;
   #entries: ControlEntry[] = [];
   #editing: EditorEntry | null = null;
 
@@ -572,41 +594,30 @@ export class MultiEntityTileEditor extends HTMLElement {
       localizedVisibilityLabel(count, this.#hass, this.#lang)!;
   }
 
+  #clearFeatures(entry: ControlEntry, entity: string, hint: HAElement) {
+    hint.hidden = true;
+    if (!entry.committed) return;
+    // Only clear a published control when editing its original entity.
+    if (entity !== entry.committed.entity) {
+      hint.textContent = getStrings(this.#lang).errors.pending_replacement;
+      hint.hidden = false;
+      return;
+    }
+    entry.committed = undefined;
+    this.#publishControls();
+  }
+
   #updateEntry(entry: ControlEntry, value: FormDraft) {
     if (!this.#entries.includes(entry)) return;
-    const control: FormDraft = { ...value, type: entry.kind };
-    delete control.row;
-    if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
-    for (const key of Object.keys(control)) {
-      if (control[key] === undefined || control[key] === "") delete control[key];
-    }
+    const control = controlDraft(value, entry.kind);
     const hint = requiredElement(entry.detail, ".hint");
     entry.form.data = control;
     this.#describe(entry, control);
-    if (entry.visibilityEditor) {
-      if (entry.visibilityEditor.entityId !== control.entity) {
-        entry.visibilityEditor.entityId = control.entity;
-      }
-      if (!sameConfig(entry.visibilityEditor.config?.visibility, control.visibility)) {
-        entry.visibilityEditor.config = control.visibility?.length ? { visibility: control.visibility } : {};
-      }
-    }
+    if (entry.visibilityEditor) syncVisibilityEditor(entry.visibilityEditor, control);
     if (entry.featureEditor) {
-      const picker = entry.featureEditor;
-      if (picker.context.entity_id !== control.entity) picker.context = { entity_id: control.entity };
-      const features = control.features ?? [];
-      if (Array.isArray(features) && picker.features !== features) picker.features = features;
+      const features = syncFeatureEditor(entry.featureEditor, control);
       if (isEntityId(control.entity) && Array.isArray(features) && !features.length) {
-        hint.hidden = true;
-        if (entry.committed) {
-          if (control.entity !== entry.committed.entity) {
-            hint.textContent = getStrings(this.#lang).errors.pending_replacement;
-            hint.hidden = false;
-            return;
-          }
-          entry.committed = undefined;
-          this.#publishControls();
-        }
+        this.#clearFeatures(entry, control.entity, hint);
         return;
       }
     }

@@ -5,10 +5,48 @@ import { rendererTag, featureTag } from "../tags.ts";
 
 export const inlineColumns = 3;
 
+type TileSources = Pick<CardConfig, "name" | "time_format"> & {
+  title_entity: string;
+  alternateStates?: StateConfig[];
+};
+
+function defaultStateSources(config: CardConfig, iconEntity: string): StateConfig[] | undefined {
+  if (iconEntity === config.entity) return;
+  if (config.state_content === undefined) return [{ entity: config.entity }];
+  return [config.state_content].flat().map((attribute) => ({ entity: config.entity, attribute }));
+}
+
+// Let the native Tile render its own state when it can represent all sources.
+// Otherwise hide its state line and return the sources for the secondary slot.
+function configureStates(tile: CardConfig, sources: StateConfig[] | undefined) {
+  if (sources === undefined) return;
+  const nativeState = sources.length > 0 && sources.every(({ entity, label }) => entity === tile.entity && !label) &&
+    (sources.length === 1 || sources.every(({ attribute }) => attribute));
+  const alternateStates = !tile.hide_state && !nativeState ? sources : undefined;
+  tile.hide_state ||= !nativeState;
+  if (nativeState) {
+    const content = sources.map(({ attribute }) => attribute).filter((value): value is string => Boolean(value));
+    tile.state_content = content.length ? content : undefined;
+  }
+  return alternateStates;
+}
+
+function configureMoreInfo(tile: CardConfig, options: CardConfig, moreInfoEntity?: string) {
+  const target = moreInfoEntity || (tile.entity !== options.entity ? options.entity : undefined);
+  if (!target) return;
+  if (!options.tap_action) tile.tap_action = { action: "more-info", entity: target };
+  for (const actionKey of ["tap_action", "hold_action", "double_tap_action"] as const) {
+    const action = tile[actionKey];
+    if (action?.action === "more-info" && !action.entity) {
+      tile[actionKey] = { ...action, entity: target };
+    }
+  }
+}
+
 // Adapter for the native Tile, whose layout and render tree are internal to HA.
 function createTileRenderer(Tile: NativeTileConstructor) {
   return class extends Tile {
-    #sources: { title_entity: string; name?: CardConfig["name"]; time_format?: string; alternateStates?: StateConfig[] } | undefined;
+    #sources: TileSources | undefined;
     #secondary: Element | undefined;
     #stateFields: HAElement[] = [];
 
@@ -31,14 +69,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
     configure(config: CardConfig) {
       const { controls = [], states, title_entity, icon_entity, more_info_entity, ...options } = config;
       const iconEntity = icon_entity || config.entity;
-      const stateSources: StateConfig[] | undefined = states ?? (iconEntity === config.entity
-        ? undefined
-        : (config.state_content === undefined
-          ? [{ entity: config.entity }]
-          : [config.state_content].flat().map((attribute) => ({ entity: config.entity, attribute }))));
-      const nativeState = stateSources?.length && stateSources.every(({ entity, label }) =>
-        entity === iconEntity && !label) &&
-        (stateSources.length === 1 || stateSources.every(({ attribute }) => attribute));
+      const stateSources = states ?? defaultStateSources(config, iconEntity);
       const features = (config.features ?? []).map((feature) =>
         iconEntity === config.entity ? feature : entityFeature(config.entity, feature));
       for (const control of controls) {
@@ -50,31 +81,14 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       }
       const nativeConfig: CardConfig = { ...options, type: "tile", entity: iconEntity, features,
         features_position: featurePosition(config) };
-      if (stateSources !== undefined) {
-        nativeConfig.hide_state = config.hide_state || !nativeState;
-        if (nativeState) {
-          const content = stateSources.map(({ attribute }) => attribute).filter((value): value is string => Boolean(value));
-          nativeConfig.state_content = content.length ? content : undefined;
-        }
-      }
-      const moreInfoTarget = more_info_entity || (iconEntity !== config.entity ? config.entity : undefined);
-      if (moreInfoTarget) {
-        if (!config.tap_action) {
-          nativeConfig.tap_action = { action: "more-info", entity: moreInfoTarget };
-        }
-        for (const actionKey of ["tap_action", "hold_action", "double_tap_action"] as const) {
-          const action = nativeConfig[actionKey];
-          if (action?.action === "more-info" && !action.entity) {
-            nativeConfig[actionKey] = { ...action, entity: moreInfoTarget };
-          }
-        }
-      }
+      const alternateStates = configureStates(nativeConfig, stateSources);
+      configureMoreInfo(nativeConfig, options, more_info_entity);
       super.setConfig(nativeConfig);
       this.#sources = {
         title_entity: title_entity || config.entity,
         name: config.name,
         time_format: config.time_format,
-        alternateStates: !config.hide_state && !nativeState ? stateSources : undefined,
+        alternateStates,
       };
     }
 
@@ -82,9 +96,8 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       const config = this.#sources;
       if (this.hass && this._config && config && config.title_entity !== this._config.entity) {
         const state = this.hass.states[config.title_entity];
-        this._config.name = state
-          ? this.hass.formatEntityName(state, config.name)
-          : typeof config.name === "string" ? config.name : config.title_entity;
+        const fallback = typeof config.name === "string" ? config.name : config.title_entity;
+        this._config.name = state ? this.hass.formatEntityName(state, config.name) : fallback;
       }
       super.willUpdate(changed);
     }
