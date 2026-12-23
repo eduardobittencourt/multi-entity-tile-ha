@@ -1,18 +1,17 @@
-import type { CardConfig, HomeAssistant, StateObject, FeatureConfig, HAElement } from "../types.ts";
+import type { LegacyControl, HomeAssistant, StateObject, FeatureConfig, HAElement } from "../types.ts";
 import { pressServices } from "../config.ts";
 import { featureTag } from "../tags.ts";
 
 // The saved control snapshot survives a visibility remount. Keep its current button's refresh callback.
-const pendingLegacyActions = new WeakMap<CardConfig, () => void>();
+const pendingLegacyActions = new WeakMap<LegacyControl, () => void>();
 
-function serviceFor(control: CardConfig, stateObj?: StateObject) {
+function serviceFor(control: LegacyControl, stateObj?: StateObject) {
   if (!stateObj || stateObj.state === "unavailable") return;
   const domain = control.entity.split(".")[0];
-  switch (control.type || "button") {
-    case "button":
-      return [domain, pressServices[domain]];
+  if (!control.type || control.type === "button") return [domain, pressServices[domain]];
+  switch (control.type) {
     case "action":
-      return control.perform_action!.split(".");
+      return control.perform_action.split(".");
     case "toggle":
       if (domain === "lock") {
         if (stateObj.state === "locked") return ["lock", "unlock"];
@@ -24,12 +23,19 @@ function serviceFor(control: CardConfig, stateObj?: StateObject) {
   }
 }
 
-export function entityFeature(entity: string, feature?: FeatureConfig, control?: CardConfig): FeatureConfig {
+type EntityFeature = { entity: string } & (
+  | { feature: FeatureConfig; control?: undefined }
+  | { feature?: undefined; control: LegacyControl }
+);
+
+export function entityFeature(entity: string, feature: FeatureConfig): FeatureConfig;
+export function entityFeature(entity: string, feature: undefined, control: LegacyControl): FeatureConfig;
+export function entityFeature(entity: string, feature?: FeatureConfig, control?: LegacyControl): FeatureConfig {
   return { type: `custom:${featureTag}`, entity, feature, control };
 }
 
 export class MultiEntityFeature extends HTMLElement {
-  #config!: CardConfig;
+  #config!: EntityFeature;
   #widget: HAElement | undefined;
   #hass: HomeAssistant | undefined;
   #color: string | undefined;
@@ -43,7 +49,7 @@ export class MultiEntityFeature extends HTMLElement {
     root.append(style);
   }
 
-  setConfig(config: CardConfig) {
+  setConfig(config: EntityFeature) {
     this.#config = config;
     const widget = document.createElement(config.feature ? "hui-card-feature" : "ha-control-button");
     if (config.feature) {
@@ -52,7 +58,7 @@ export class MultiEntityFeature extends HTMLElement {
       widget.color = this.#color;
       widget.position = this.#position;
     } else {
-      const control = config.control!;
+      const control = config.control;
       widget.addEventListener("click", () => this.#runLegacy(widget, control));
       if (pendingLegacyActions.has(control)) {
         pendingLegacyActions.set(control, () => this.#updateLegacy(widget, control));
@@ -68,7 +74,7 @@ export class MultiEntityFeature extends HTMLElement {
     this.#hass = hass;
     if (!this.#widget) return;
     if (this.#config.feature) this.#widget.hass = hass;
-    else this.#updateLegacy(this.#widget, this.#config.control!);
+    else this.#updateLegacy(this.#widget, this.#config.control);
   }
 
   set color(color: string | undefined) {
@@ -81,7 +87,7 @@ export class MultiEntityFeature extends HTMLElement {
     if (this.#config?.feature) this.#widget!.position = position;
   }
 
-  #updateLegacy(widget: HAElement, item: CardConfig) {
+  #updateLegacy(widget: HAElement, item: LegacyControl) {
     const state = this.#hass?.states[item.entity];
     const active = state?.state === "on" || state?.state === "locked";
     const name = state ? this.#hass!.formatEntityName(state) : item.entity;
@@ -99,7 +105,7 @@ export class MultiEntityFeature extends HTMLElement {
     }
   }
 
-  async #runLegacy(widget: HAElement, item: CardConfig) {
+  async #runLegacy(widget: HAElement, item: LegacyControl) {
     if (widget.disabled || widget !== this.#widget) return;
     if (item.type === "more-info") {
       this.dispatchEvent(new CustomEvent("hass-more-info", {

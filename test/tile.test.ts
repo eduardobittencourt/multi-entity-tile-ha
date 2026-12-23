@@ -1,6 +1,7 @@
 import type { FixtureElement, FixtureConstructor } from "./types.ts";
 import type { CardConfig, FeatureConfig, VisibilityCondition } from "../src/types.ts";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
@@ -17,7 +18,13 @@ let page: Page;
 before(async () => { browser = await chromium.launch(); });
 after(async () => {
   await browser?.close();
-  if (coverage && coveragePath) await coverage.writeLcov(coveragePath);
+  if (!coverage || !coveragePath) return;
+  await coverage.writeLcov(coveragePath);
+  const map: { sources: string[] } = JSON.parse(await readFile(`${modulePath}.map`, "utf8"));
+  const report = await readFile(coveragePath, "utf8");
+  const reported = [...report.matchAll(/^SF:(.+)$/gm)].map((match) => match[1]);
+  assert.ok(map.sources.length > 1, "Expected a multi-module card build");
+  assert.deepEqual(reported.sort(), map.sources.sort());
 });
 beforeEach(async () => {
   page = await browser.newPage();
@@ -114,7 +121,7 @@ test("editor retains the published control until a replacement is ready", async 
     editor.addEventListener("config-changed", ({ detail }) => configs.push(detail.config));
     const mainForm = root.querySelector<FixtureElement>(".content")!;
     const incomplete = { ...config, states: [{}] };
-    mainForm.data = incomplete as CardConfig;
+    mainForm.data = incomplete;
     mainForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: incomplete } }));
     root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
     const form = root.querySelector<FixtureElement>(".control-detail ha-form")!;
@@ -213,7 +220,9 @@ test("the controls panel opens one detail view and returns to the reorderable li
       detail: { subElementConfig: { index: 0, elementConfig: picker.features[0] } },
     }));
     nativeEditor!.saveConfig({ ...nativeEditor!.config, action_name: "Start" });
-    const savedFeature = configs.at(-1)!.controls![0].features![0];
+    const savedControl = configs.at(-1)!.controls![0];
+    if (savedControl.type !== "native") throw new Error("Expected a native control");
+    const savedFeature = savedControl.features[0];
     root.querySelector<FixtureElement>(".back-button")!.click();
     const listShown = panel.expanded && !root.querySelector<FixtureElement>(".main-view")!.hidden &&
       root.querySelector<FixtureElement>(".sub-view")!.hidden && !root.querySelector<FixtureElement>(".control-detail")!;
@@ -432,6 +441,79 @@ test("reports malformed identifiers and feature lists as configuration errors", 
   assert.match(messages[1]!, /entity/);
   assert.match(messages[2]!, /features/);
   assert.match(messages[3]!, /visibility/);
+});
+
+test("saved card types and runtime validation both reject incomplete entries", async () => {
+  const messages = await page.evaluate(() => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const entity = "light.desk";
+    const invalid: CardConfig[] = [
+      // @ts-expect-error A displayed state requires an entity.
+      { entity, states: [{ attribute: "brightness" }] },
+      // @ts-expect-error Native controls require features.
+      { entity, controls: [{ type: "native", entity }] },
+      // @ts-expect-error The feature list must be non-empty.
+      { entity, controls: [{ type: "native", entity, features: [] }] },
+      // @ts-expect-error An action requires perform_action.
+      { entity, controls: [{ type: "action", entity }] },
+      // @ts-expect-error Unknown control types cannot be published.
+      { entity, controls: [{ type: "other", entity }] },
+    ];
+    return invalid.map((config) => {
+      try {
+        card.setConfig(config);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+  });
+  assert.match(messages[0], /states/);
+  assert.match(messages[1], /native feature/);
+  assert.match(messages[2], /native feature/);
+  assert.match(messages[3], /domain\.action/);
+  assert.match(messages[4], /Invalid control type/);
+});
+
+test("legacy controls dispatch the correct services and more-info target alongside native features", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const config: CardConfig = {
+      entity: "sensor.progress",
+      controls: [
+        { entity: "button.start" },
+        { type: "button", entity: "button.start" },
+        { type: "native", entity: "light.desk", features: [{ type: "toggle" }] },
+        { type: "toggle", entity: "lock.desk" },
+        { type: "action", entity: "light.desk", perform_action: "light.turn_on", data: { brightness: 120 } },
+        { type: "more-info", entity: "sensor.progress" },
+      ],
+    };
+    const hass = window.makeHass();
+    const calls: unknown[][] = [];
+    const targets: string[] = [];
+    hass.callService = async (...args) => { calls.push(args); };
+    card.addEventListener("hass-more-info", ({ detail }) => targets.push(detail.entityId));
+    card.setConfig(config);
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const renderer = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const wrappers = renderer.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature");
+    for (const wrapper of wrappers) wrapper.shadowRoot.querySelector("ha-control-button")?.click();
+    const native = wrappers[2].shadowRoot.querySelector("hui-card-feature")!;
+    return { calls, targets, native: native.context.entity_id };
+  });
+  assert.deepEqual(result, {
+    calls: [
+      ["button", "press", {}, { entity_id: "button.start" }],
+      ["button", "press", {}, { entity_id: "button.start" }],
+      ["lock", "unlock", {}, { entity_id: "lock.desk" }],
+      ["light", "turn_on", { brightness: 120 }, { entity_id: "light.desk" }],
+    ],
+    targets: ["sensor.progress"],
+    native: "light.desk",
+  });
 });
 
 test("card updates conditional controls dynamically, deduplicates observers and honors preview mode", async () => {

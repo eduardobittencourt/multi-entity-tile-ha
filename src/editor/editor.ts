@@ -1,4 +1,7 @@
-import type { CardConfig, HomeAssistant, FeatureConfig, HAElement, EditorEntry } from "../types.ts";
+import type {
+  CardConfig, HomeAssistant, FeatureConfig, HAElement, EditorEntry, FormDraft, StateConfig,
+  ControlConfig, ControlDraft, NativeControl, StateEntry, ControlEntry,
+} from "../types.ts";
 import {
   isEntityId, nativeFeatureType, validateState, validateConfig, validateControl, sameConfig,
   featurePosition,
@@ -34,18 +37,19 @@ function loadVisibilityEditor() {
   return visibilityEditorLoader;
 }
 
-function validateFeatureSupport(picker: HAElement, control: CardConfig, lang = resolveLanguage()) {
+function validateFeatureSupport(picker: HAElement, control: NativeControl, lang = resolveLanguage()) {
   const { errors } = getStrings(lang);
   if (!picker.hass?.states[control.entity] || typeof picker._supportsFeatureType !== "function") {
     throw new Error(errors.feature_support_unavailable);
   }
-  const unsupported = control.features!.filter(({ type }) => !picker._supportsFeatureType(type));
+  const unsupported = control.features.filter(({ type }) => !picker._supportsFeatureType(type));
   if (unsupported.length) {
     throw new Error(errors.unsupported_features(unsupported.map(({ type }) => type).join(", ")));
   }
 }
 
-function entityMetaChanged(entityId: string, previous: HomeAssistant | undefined, hass: HomeAssistant | undefined) {
+function entityMetaChanged(entityId: string | undefined, previous: HomeAssistant | undefined, hass: HomeAssistant | undefined) {
+  if (!entityId) return false;
   return previous?.states[entityId] !== hass?.states[entityId] ||
     previous?.entities?.[entityId] !== hass?.entities?.[entityId];
 }
@@ -84,10 +88,10 @@ export class MultiEntityTileEditor extends HTMLElement {
   #featuresForm: HAElement;
   #hint: HAElement;
   #stateList: HAElement;
-  #stateEntries: EditorEntry[] = [];
+  #stateEntries: StateEntry[] = [];
   #list: HAElement;
-  #entries: EditorEntry[] = [];
-  #editing: { scope: "state" | "control"; entry: EditorEntry } | null = null;
+  #entries: ControlEntry[] = [];
+  #editing: EditorEntry | null = null;
 
   constructor() {
     super();
@@ -171,15 +175,15 @@ export class MultiEntityTileEditor extends HTMLElement {
     });
     requiredElement(root, ".add-state").addEventListener("click", () => {
       if (!this.#config) return;
-      const entry = this.#appendState({ entity: this.#config.entity }, true);
+      const entry = this.#appendState({ entity: this.#config.entity });
       this.#publishStates();
-      this.#openEntry("state", entry);
+      this.#openEntry(entry);
     });
     requiredElement(root, ".add-control").addEventListener("click", () => {
       if (!this.#config) return;
-      const entry = this.#appendControl({ type: "native", entity: this.#config.entity }, false);
+      const entry = this.#appendControl();
       this.#syncFeaturesForm();
-      this.#openEntry("control", entry);
+      this.#openEntry(entry);
     });
     this.#backButton.addEventListener("click", () => this.#closeEntry({ restoreFocus: true }));
     this.#applyLanguage();
@@ -202,19 +206,20 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#syncStatesPanel();
     this.#syncFeaturesForm();
     for (const entry of this.#stateEntries) {
-      this.#localizeRowChrome(entry, "state");
+      this.#localizeRowChrome(entry);
       entry.form.schema = stateSchema();
       this.#describeState(entry, entry.form.data);
     }
     for (const entry of this.#entries) {
-      this.#localizeRowChrome(entry, "control");
+      this.#localizeRowChrome(entry);
       entry.form.schema = controlSchema(entry.kind, this.#hass?.services, this.#lang);
       if (entry.featureEditor) entry.featureEditor.label = ui.tile_features;
       this.#describe(entry, entry.form.data);
     }
   }
 
-  #localizeRowChrome(entry: EditorEntry, scope: "state" | "control") {
+  #localizeRowChrome(entry: EditorEntry) {
+    const { scope } = entry;
     const { ui } = getStrings(this.#lang);
     const handle = requiredElement(entry.row, ".handle");
     handle.setAttribute("aria-label", scope === "state" ? ui.reorder_state : ui.reorder_control);
@@ -238,13 +243,13 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#featuresForm.data = { entity: this.#config.entity, features_position: featurePosition(this.#config) };
   }
 
-  #openEntry(scope: "state" | "control", entry: EditorEntry) {
-    this.#editing = { scope, entry };
+  #openEntry(entry: EditorEntry) {
+    this.#editing = entry;
     this.#subBody.replaceChildren(entry.detail);
     this.#mainView.hidden = true;
     this.#subView.hidden = false;
-    if (scope === "state") this.#describeState(entry, entry.form.data);
-    else this.#describe(entry, entry.form.data);
+    if (entry.scope === "control") this.#describe(entry, entry.form.data);
+    else this.#describeState(entry, entry.form.data);
     this.#backButton.focus();
   }
 
@@ -257,10 +262,10 @@ export class MultiEntityTileEditor extends HTMLElement {
     if (!previous) return;
     const isState = previous.scope === "state";
     const panel = isState ? this.#statesPanel : this.#controlsPanel;
-    const list = isState ? this.#stateEntries : this.#entries;
+    const list: readonly EditorEntry[] = isState ? this.#stateEntries : this.#entries;
     panel.expanded = true;
-    if (restoreFocus && list.includes(previous.entry)) {
-      requiredElement(previous.entry.row, '[data-action="edit"]').focus();
+    if (restoreFocus && list.includes(previous)) {
+      requiredElement(previous.row, '[data-action="edit"]').focus();
     }
   }
 
@@ -279,13 +284,13 @@ export class MultiEntityTileEditor extends HTMLElement {
       if (this.#editing?.scope === "state") this.#closeEntry();
       this.#stateList.replaceChildren();
       this.#stateEntries = [];
-      for (const state of config.states ?? []) this.#appendState(state, true);
+      for (const state of config.states ?? []) this.#appendState(state);
     }
     if (!keepEntries) {
       if (this.#editing?.scope === "control") this.#closeEntry();
       this.#list.replaceChildren();
       this.#entries = [];
-      for (const control of config.controls ?? []) this.#appendControl(control, true);
+      for (const control of config.controls ?? []) this.#appendControl(control);
     }
     this.#syncStatesPanel();
     this.#syncFeaturesForm();
@@ -334,9 +339,14 @@ export class MultiEntityTileEditor extends HTMLElement {
     }
   }
 
-  #bindRowActions(scope: "state" | "control", entry: EditorEntry, { entries, list, move, onRemove }: { entries: EditorEntry[]; list: HAElement; move(from: number, to: number): void; onRemove(): void }) {
+  #bindRowActions<T extends EditorEntry>(entry: T, { entries, list, move, onRemove }: {
+    entries: T[];
+    list: HAElement;
+    move(from: number, to: number): void;
+    onRemove(): void;
+  }) {
     const { row } = entry;
-    this.#localizeRowChrome(entry, scope);
+    this.#localizeRowChrome(entry);
     const handle = requiredElement(row, ".handle");
     handle.addEventListener("click", (event) => event.preventDefault());
     handle.addEventListener("keydown", (event) => {
@@ -346,22 +356,22 @@ export class MultiEntityTileEditor extends HTMLElement {
       move(index, index + (event.key === "ArrowUp" ? -1 : 1));
       handle.focus();
     });
-    requiredElement(row, '[data-action="edit"]').addEventListener("click", () => this.#openEntry(scope, entry));
+    requiredElement(row, '[data-action="edit"]').addEventListener("click", () => this.#openEntry(entry));
     requiredElement(row, '[data-action="remove"]').addEventListener("click", () => {
       row.remove();
       entries.splice(entries.indexOf(entry), 1);
-      if (this.#editing?.entry === entry) this.#closeEntry();
+      if (this.#editing === entry) this.#closeEntry();
       onRemove();
     });
     entries.push(entry);
     list.append(row);
   }
 
-  #appendState(config: CardConfig, committed: boolean) {
+  #appendState(config: StateConfig) {
     const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
     const detail = document.importNode(this.#templates.stateDetailTemplate.content.firstElementChild!, true) as HAElement;
     const form = requiredElement(detail, "ha-form");
-    const entry: EditorEntry = { row, detail, form, committed: committed ? { ...config } : undefined };
+    const entry: StateEntry = { scope: "state", row, detail, form, committed: { ...config } };
     form.hass = this.#hass;
     form.schema = stateSchema();
     form.data = { ...config };
@@ -377,7 +387,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       event.stopPropagation();
       this.#updateStateEntry(entry, event.detail.value);
     });
-    this.#bindRowActions("state", entry, {
+    this.#bindRowActions(entry, {
       entries: this.#stateEntries,
       list: this.#stateList,
       move: (from, to) => this.#moveState(from, to),
@@ -387,13 +397,13 @@ export class MultiEntityTileEditor extends HTMLElement {
     return entry;
   }
 
-  #describeState(entry: EditorEntry, config: CardConfig) {
+  #describeState(entry: StateEntry, config: Partial<StateConfig>) {
     const { ui } = getStrings(this.#lang);
-    const obj = this.#hass?.states[config.entity];
+    const obj = config.entity && this.#hass?.states[config.entity];
     const name = obj ? this.#hass!.formatEntityName(obj) : config.entity;
     const title = name || config.label || ui.edit_state;
     requiredElement(entry.row, ".feature-title").textContent = title;
-    if (this.#editing?.entry === entry) {
+    if (this.#editing === entry) {
       this.#subTitle.textContent = title;
     }
     const description = [config.label, config.attribute].filter(Boolean).join(" · ");
@@ -402,7 +412,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     secondary.hidden = !description;
   }
 
-  #updateStateEntry(entry: EditorEntry, value: CardConfig) {
+  #updateStateEntry(entry: StateEntry, value: FormDraft) {
     if (!this.#stateEntries.includes(entry)) return;
     const state = { ...value };
     for (const key of Object.keys(state)) {
@@ -432,12 +442,13 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#publish({ ...this.#config, states }, { preserveFormDraft: !this.#hint.hidden });
   }
 
-  #appendControl(config: CardConfig, committed: boolean) {
+  #appendControl(committed?: ControlConfig) {
     const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
     const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild!, true) as HAElement;
     const form = requiredElement(detail, "ha-form");
-    const kind = config.type || "button";
-    const entry: EditorEntry = { row, detail, form, kind, committed: committed ? config : undefined };
+    const kind = committed ? committed.type || "button" : "native";
+    const config = committed ?? { type: kind, entity: this.#config.entity };
+    const entry: ControlEntry = { scope: "control", row, detail, form, kind, committed };
     form.hass = this.#hass;
     form.schema = controlSchema(kind, this.#hass?.services, this.#lang);
     form.data = { ...config };
@@ -454,7 +465,7 @@ export class MultiEntityTileEditor extends HTMLElement {
         this.#attachVisibilityEditor(entry).catch(() => this.#showVisibilityEditorError(entry));
       }
     });
-    this.#bindRowActions("control", entry, {
+    this.#bindRowActions(entry, {
       entries: this.#entries,
       list: this.#list,
       move: (from, to) => this.#moveControl(from, to),
@@ -467,7 +478,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     return entry;
   }
 
-  async #attachVisibilityEditor(entry: EditorEntry) {
+  async #attachVisibilityEditor(entry: ControlEntry) {
     if (entry.visibilityEditor || entry.loadingVisibility) return;
     entry.loadingVisibility = true;
     const ready = await loadVisibilityEditor();
@@ -494,14 +505,14 @@ export class MultiEntityTileEditor extends HTMLElement {
     requiredElement(entry.detail, ".visibility-body").replaceChildren(editor);
   }
 
-  #showVisibilityEditorError(entry: EditorEntry) {
+  #showVisibilityEditorError(entry: ControlEntry) {
     const hint = document.createElement("div");
     hint.className = "hint";
     hint.textContent = getStrings(this.#lang).errors.visibility_editor_load;
     requiredElement(entry.detail, ".visibility-body").replaceChildren(hint);
   }
 
-  #attachFeatureEditor(entry: EditorEntry, config: CardConfig) {
+  #attachFeatureEditor(entry: ControlEntry, config: ControlDraft) {
     const picker = document.createElement("hui-card-features-editor");
     picker.hass = this.#hass;
     picker.context = { entity_id: config.entity };
@@ -536,14 +547,14 @@ export class MultiEntityTileEditor extends HTMLElement {
     });
   }
 
-  #describe(entry: EditorEntry, config: CardConfig) {
+  #describe(entry: ControlEntry, config: ControlDraft) {
     const { controls, ui } = getStrings(this.#lang);
     const { row, detail, kind } = entry;
-    const obj = this.#hass?.states[config.entity];
+    const obj = config.entity && this.#hass?.states[config.entity];
     const name = obj ? this.#hass!.formatEntityName(obj) : config.entity;
     const label = config.accessible_label || config.label || name;
-    requiredElement(row, ".feature-title").textContent = label || controls[(kind || "button") as keyof typeof controls];
-    if (this.#editing?.entry === entry) {
+    requiredElement(row, ".feature-title").textContent = label || controls[kind];
+    if (this.#editing === entry) {
       this.#subTitle.textContent = label || ui.edit_control;
     }
     const features = (Array.isArray(config.features) ? config.features : [])
@@ -551,7 +562,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       .filter(Boolean)
       .map((type) => localizeHa(this.#hass, `ui.panel.lovelace.editor.features.types.${type}.label`, type));
     const count = config.visibility?.length ?? 0;
-    const fallback = kind === "native" ? ui.no_features_selected : controls[(kind || "button") as keyof typeof controls];
+    const fallback = kind === "native" ? ui.no_features_selected : controls[kind];
     const base = features?.length ? features.join(", ") : fallback;
     const description = count ? `${base} · ${ui.conditional}` : base;
     const secondary = requiredElement(row, ".secondary");
@@ -561,9 +572,9 @@ export class MultiEntityTileEditor extends HTMLElement {
       localizedVisibilityLabel(count, this.#hass, this.#lang)!;
   }
 
-  #updateEntry(entry: EditorEntry, value: CardConfig) {
+  #updateEntry(entry: ControlEntry, value: FormDraft) {
     if (!this.#entries.includes(entry)) return;
-    const control: CardConfig = { ...value, type: entry.kind };
+    const control: FormDraft = { ...value, type: entry.kind };
     delete control.row;
     if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
     for (const key of Object.keys(control)) {
@@ -601,8 +612,8 @@ export class MultiEntityTileEditor extends HTMLElement {
     }
     try {
       validateControl(control, this.#lang);
-      if (entry.featureEditor && (control.entity !== entry.committed?.entity ||
-          !sameConfig(control.features, entry.committed.features))) {
+      if (control.type === "native" && entry.featureEditor && (entry.committed?.type !== "native" ||
+          control.entity !== entry.committed.entity || !sameConfig(control.features, entry.committed.features))) {
         validateFeatureSupport(entry.featureEditor, control, this.#lang);
       }
     } catch (error) {
@@ -629,7 +640,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#publish({ ...this.#config, controls }, { preserveFormDraft: !this.#hint.hidden });
   }
 
-  #publish(config: CardConfig, { preserveFormDraft = false } = {}) {
+  #publish(config: FormDraft, { preserveFormDraft = false } = {}) {
     for (const key of Object.keys(config)) {
       if (config[key] === undefined) delete config[key];
     }

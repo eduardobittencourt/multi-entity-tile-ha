@@ -1,4 +1,4 @@
-import type { CardConfig, HomeAssistant, FormSchema, Language } from "../types.ts";
+import type { CardConfig, ControlKind, FormDraft, HomeAssistant, FormSchema, Language } from "../types.ts";
 import { isEntityId, pressServices } from "../config.ts";
 import { resolveLanguage, getStrings, localizeHa, layoutLabels, layoutOptions } from "../localization.ts";
 
@@ -37,7 +37,7 @@ export function layoutSelector(name: keyof typeof layoutOptions, lang: Language,
   return { name, required: true, selector: { select: { mode: "box", options } } };
 }
 
-export function contentLayout(config: CardConfig) {
+export function contentLayout(config: FormDraft) {
   return config.vertical ? "vertical" : "horizontal";
 }
 
@@ -140,7 +140,7 @@ export function stateSchema() {
   ];
 }
 
-export function controlSchema(kind: string | undefined, services: HomeAssistant["services"], lang = resolveLanguage()) {
+export function controlSchema(kind: ControlKind, services: HomeAssistant["services"], lang = resolveLanguage()) {
   if (kind === "native") return [
     { name: "entity", selector: entitySelector, required: true },
   ];

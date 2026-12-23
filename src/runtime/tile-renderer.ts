@@ -1,4 +1,4 @@
-import type { CardConfig, NativeTileConstructor, HAElement } from "../types.ts";
+import type { CardConfig, StateConfig, NativeTileConstructor, HAElement } from "../types.ts";
 import { featurePosition } from "../config.ts";
 import { entityFeature, MultiEntityFeature } from "./feature.ts";
 import { rendererTag, featureTag } from "../tags.ts";
@@ -8,7 +8,7 @@ export const inlineColumns = 3;
 // Adapter for the native Tile, whose layout and render tree are internal to HA.
 function createTileRenderer(Tile: NativeTileConstructor) {
   return class extends Tile {
-    #sources: { title_entity: string; name?: CardConfig["name"]; time_format?: string; alternateStates?: CardConfig[] } | undefined;
+    #sources: { title_entity: string; name?: CardConfig["name"]; time_format?: string; alternateStates?: StateConfig[] } | undefined;
     #secondary: Element | undefined;
     #stateFields: HAElement[] = [];
 
@@ -31,7 +31,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
     configure(config: CardConfig) {
       const { controls = [], states, title_entity, icon_entity, more_info_entity, ...options } = config;
       const iconEntity = icon_entity || config.entity;
-      const stateSources: CardConfig[] | undefined = states ?? (iconEntity === config.entity
+      const stateSources: StateConfig[] | undefined = states ?? (iconEntity === config.entity
         ? undefined
         : (config.state_content === undefined
           ? [{ entity: config.entity }]
@@ -43,7 +43,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         iconEntity === config.entity ? feature : entityFeature(config.entity, feature));
       for (const control of controls) {
         if (control.type === "native") {
-          features.push(...control.features!.map((feature) => entityFeature(control.entity, feature)));
+          features.push(...control.features.map((feature) => entityFeature(control.entity, feature)));
         } else {
           features.push(entityFeature(control.entity, undefined, control));
         }

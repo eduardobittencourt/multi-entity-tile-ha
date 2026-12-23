@@ -1,4 +1,4 @@
-import type { CardConfig } from "./types.ts";
+import type { CardConfig, ControlConfig, ControlDraft, ControlKind, Language, StateConfig } from "./types.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
 
 export const isEntityId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
@@ -8,19 +8,28 @@ export const pressServices: Record<string, string> = {
   scene: "turn_on",
   script: "turn_on",
 };
-const validControlTypes = new Set(["native", "button", "toggle", "more-info", "action"]);
+const validControlTypes = new Set<string>(["native", "button", "toggle", "more-info", "action"] satisfies ControlKind[]);
 export const nativeFeatureType = /^[a-z][a-z0-9-]*$/;
 
-export function validateState(state: CardConfig, lang = resolveLanguage()) {
+export function validateState(state: Partial<StateConfig>, lang = resolveLanguage()): asserts state is StateConfig {
   if (!isEntityId(state?.entity)) {
     throw new Error(getStrings(lang).errors.missing_state_entity);
   }
 }
 
-export function validateConfig(value: unknown, lang = resolveLanguage()): asserts value is CardConfig {
-  const config = value as CardConfig;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateEntities(list: unknown, key: "states" | "controls", lang: Language): asserts list is { entity: string }[] | undefined {
+  if (list !== undefined && (!Array.isArray(list) || list.some((item) => !isEntityId(item?.entity)))) {
+    throw new Error(getStrings(lang).errors.invalid_list_entity(key));
+  }
+}
+
+export function validateConfig(config: unknown, lang = resolveLanguage()): asserts config is CardConfig {
   const { errors } = getStrings(lang);
-  if (!config || typeof config !== "object" || Array.isArray(config)) {
+  if (!isRecord(config)) {
     throw new Error(errors.invalid_config);
   }
   for (const key of ["entity", "icon_entity", "title_entity", "more_info_entity"]) {
@@ -28,12 +37,8 @@ export function validateConfig(value: unknown, lang = resolveLanguage()): assert
       throw new Error(errors.invalid_entity(key));
     }
   }
-  for (const key of ["states", "controls"]) {
-    if (config[key] === undefined) continue;
-    if (!Array.isArray(config[key]) || config[key].some((item) => !isEntityId(item?.entity))) {
-      throw new Error(errors.invalid_list_entity(key));
-    }
-  }
+  validateEntities(config.states, "states", lang);
+  validateEntities(config.controls, "controls", lang);
   if (config.features != null && (!Array.isArray(config.features) ||
       config.features.some((feature) => typeof feature?.type !== "string" || !feature.type.trim()))) {
     throw new Error(errors.invalid_features);
@@ -41,7 +46,7 @@ export function validateConfig(value: unknown, lang = resolveLanguage()): assert
   for (const control of config.controls ?? []) validateControl(control, lang);
 }
 
-export function validateControl(control: CardConfig, lang = resolveLanguage()) {
+export function validateControl(control: ControlDraft, lang = resolveLanguage()): asserts control is ControlConfig {
   const { errors } = getStrings(lang);
   const kind = control.type || "button";
   if (!validControlTypes.has(kind)) {
@@ -60,11 +65,11 @@ export function validateControl(control: CardConfig, lang = resolveLanguage()) {
   if (kind === "action" && !isEntityId(control.perform_action)) {
     throw new Error(errors.invalid_action);
   }
-  if (control.data !== undefined && (!control.data || typeof control.data !== "object" || Array.isArray(control.data))) {
+  if (control.data !== undefined && !isRecord(control.data)) {
     throw new Error(errors.invalid_control_data(control.entity));
   }
   if (control.visibility !== undefined && (!Array.isArray(control.visibility) ||
-      control.visibility.some((item) => !item || typeof item !== "object" || Array.isArray(item)))) {
+      control.visibility.some((item) => !isRecord(item)))) {
     throw new Error(errors.invalid_visibility(control.entity));
   }
 }

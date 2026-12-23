@@ -189,7 +189,7 @@ class MultiEntityTile extends HTMLElement {
     const config = this.#effectiveConfig();
     const inline = featurePosition(config) === "inline";
     const features = (config?.features?.length ?? 0) + (config?.controls ?? []).reduce(
-      (total, control) => total + (control.type === "native" ? control.features!.length : 1), 0);
+      (total, control) => total + (control.type === "native" ? control.features.length : 1), 0);
     const below = inline ? Math.ceil(Math.max(0, features - 1) / inlineColumns) : features;
     const height = 1 + Number(!!config?.vertical) + below;
     return { columns: 6, rows: height, min_columns: config?.vertical ? 3 :

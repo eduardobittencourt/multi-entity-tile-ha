@@ -259,10 +259,17 @@
       throw new Error(getStrings(lang).errors.missing_state_entity);
     }
   }
-  function validateConfig(value, lang = resolveLanguage()) {
-    const config = value;
+  function isRecord(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+  function validateEntities(list, key, lang) {
+    if (list !== void 0 && (!Array.isArray(list) || list.some((item) => !isEntityId(item?.entity)))) {
+      throw new Error(getStrings(lang).errors.invalid_list_entity(key));
+    }
+  }
+  function validateConfig(config, lang = resolveLanguage()) {
     const { errors } = getStrings(lang);
-    if (!config || typeof config !== "object" || Array.isArray(config)) {
+    if (!isRecord(config)) {
       throw new Error(errors.invalid_config);
     }
     for (const key of ["entity", "icon_entity", "title_entity", "more_info_entity"]) {
@@ -270,12 +277,8 @@
         throw new Error(errors.invalid_entity(key));
       }
     }
-    for (const key of ["states", "controls"]) {
-      if (config[key] === void 0) continue;
-      if (!Array.isArray(config[key]) || config[key].some((item) => !isEntityId(item?.entity))) {
-        throw new Error(errors.invalid_list_entity(key));
-      }
-    }
+    validateEntities(config.states, "states", lang);
+    validateEntities(config.controls, "controls", lang);
     if (config.features != null && (!Array.isArray(config.features) || config.features.some((feature) => typeof feature?.type !== "string" || !feature.type.trim()))) {
       throw new Error(errors.invalid_features);
     }
@@ -299,10 +302,10 @@
     if (kind === "action" && !isEntityId(control.perform_action)) {
       throw new Error(errors.invalid_action);
     }
-    if (control.data !== void 0 && (!control.data || typeof control.data !== "object" || Array.isArray(control.data))) {
+    if (control.data !== void 0 && !isRecord(control.data)) {
       throw new Error(errors.invalid_control_data(control.entity));
     }
-    if (control.visibility !== void 0 && (!Array.isArray(control.visibility) || control.visibility.some((item) => !item || typeof item !== "object" || Array.isArray(item)))) {
+    if (control.visibility !== void 0 && (!Array.isArray(control.visibility) || control.visibility.some((item) => !isRecord(item)))) {
       throw new Error(errors.invalid_visibility(control.entity));
     }
   }
@@ -698,6 +701,7 @@
     }
   }
   function entityMetaChanged(entityId, previous, hass) {
+    if (!entityId) return false;
     return previous?.states[entityId] !== hass?.states[entityId] || previous?.entities?.[entityId] !== hass?.entities?.[entityId];
   }
   function moveListEntry(entries, from, to) {
@@ -814,15 +818,15 @@
       });
       requiredElement(root, ".add-state").addEventListener("click", () => {
         if (!this.#config) return;
-        const entry = this.#appendState({ entity: this.#config.entity }, true);
+        const entry = this.#appendState({ entity: this.#config.entity });
         this.#publishStates();
-        this.#openEntry("state", entry);
+        this.#openEntry(entry);
       });
       requiredElement(root, ".add-control").addEventListener("click", () => {
         if (!this.#config) return;
-        const entry = this.#appendControl({ type: "native", entity: this.#config.entity }, false);
+        const entry = this.#appendControl();
         this.#syncFeaturesForm();
-        this.#openEntry("control", entry);
+        this.#openEntry(entry);
       });
       this.#backButton.addEventListener("click", () => this.#closeEntry({ restoreFocus: true }));
       this.#applyLanguage();
@@ -844,18 +848,19 @@
       this.#syncStatesPanel();
       this.#syncFeaturesForm();
       for (const entry of this.#stateEntries) {
-        this.#localizeRowChrome(entry, "state");
+        this.#localizeRowChrome(entry);
         entry.form.schema = stateSchema();
         this.#describeState(entry, entry.form.data);
       }
       for (const entry of this.#entries) {
-        this.#localizeRowChrome(entry, "control");
+        this.#localizeRowChrome(entry);
         entry.form.schema = controlSchema(entry.kind, this.#hass?.services, this.#lang);
         if (entry.featureEditor) entry.featureEditor.label = ui.tile_features;
         this.#describe(entry, entry.form.data);
       }
     }
-    #localizeRowChrome(entry, scope) {
+    #localizeRowChrome(entry) {
+      const { scope } = entry;
       const { ui } = getStrings(this.#lang);
       const handle = requiredElement(entry.row, ".handle");
       handle.setAttribute("aria-label", scope === "state" ? ui.reorder_state : ui.reorder_control);
@@ -874,13 +879,13 @@
       this.#featuresForm.schema = [layoutSelector("features_position", this.#lang, disabledOption, this.#hass)];
       this.#featuresForm.data = { entity: this.#config.entity, features_position: featurePosition(this.#config) };
     }
-    #openEntry(scope, entry) {
-      this.#editing = { scope, entry };
+    #openEntry(entry) {
+      this.#editing = entry;
       this.#subBody.replaceChildren(entry.detail);
       this.#mainView.hidden = true;
       this.#subView.hidden = false;
-      if (scope === "state") this.#describeState(entry, entry.form.data);
-      else this.#describe(entry, entry.form.data);
+      if (entry.scope === "control") this.#describe(entry, entry.form.data);
+      else this.#describeState(entry, entry.form.data);
       this.#backButton.focus();
     }
     #closeEntry({ restoreFocus = false } = {}) {
@@ -894,8 +899,8 @@
       const panel = isState ? this.#statesPanel : this.#controlsPanel;
       const list = isState ? this.#stateEntries : this.#entries;
       panel.expanded = true;
-      if (restoreFocus && list.includes(previous.entry)) {
-        requiredElement(previous.entry.row, '[data-action="edit"]').focus();
+      if (restoreFocus && list.includes(previous)) {
+        requiredElement(previous.row, '[data-action="edit"]').focus();
       }
     }
     setConfig(config) {
@@ -913,13 +918,13 @@
         if (this.#editing?.scope === "state") this.#closeEntry();
         this.#stateList.replaceChildren();
         this.#stateEntries = [];
-        for (const state of config.states ?? []) this.#appendState(state, true);
+        for (const state of config.states ?? []) this.#appendState(state);
       }
       if (!keepEntries) {
         if (this.#editing?.scope === "control") this.#closeEntry();
         this.#list.replaceChildren();
         this.#entries = [];
-        for (const control of config.controls ?? []) this.#appendControl(control, true);
+        for (const control of config.controls ?? []) this.#appendControl(control);
       }
       this.#syncStatesPanel();
       this.#syncFeaturesForm();
@@ -964,9 +969,9 @@
         }
       }
     }
-    #bindRowActions(scope, entry, { entries, list, move, onRemove }) {
+    #bindRowActions(entry, { entries, list, move, onRemove }) {
       const { row } = entry;
-      this.#localizeRowChrome(entry, scope);
+      this.#localizeRowChrome(entry);
       const handle = requiredElement(row, ".handle");
       handle.addEventListener("click", (event) => event.preventDefault());
       handle.addEventListener("keydown", (event) => {
@@ -976,21 +981,21 @@
         move(index, index + (event.key === "ArrowUp" ? -1 : 1));
         handle.focus();
       });
-      requiredElement(row, '[data-action="edit"]').addEventListener("click", () => this.#openEntry(scope, entry));
+      requiredElement(row, '[data-action="edit"]').addEventListener("click", () => this.#openEntry(entry));
       requiredElement(row, '[data-action="remove"]').addEventListener("click", () => {
         row.remove();
         entries.splice(entries.indexOf(entry), 1);
-        if (this.#editing?.entry === entry) this.#closeEntry();
+        if (this.#editing === entry) this.#closeEntry();
         onRemove();
       });
       entries.push(entry);
       list.append(row);
     }
-    #appendState(config, committed) {
+    #appendState(config) {
       const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild, true);
       const detail = document.importNode(this.#templates.stateDetailTemplate.content.firstElementChild, true);
       const form = requiredElement(detail, "ha-form");
-      const entry = { row, detail, form, committed: committed ? { ...config } : void 0 };
+      const entry = { scope: "state", row, detail, form, committed: { ...config } };
       form.hass = this.#hass;
       form.schema = stateSchema();
       form.data = { ...config };
@@ -1005,7 +1010,7 @@
         event.stopPropagation();
         this.#updateStateEntry(entry, event.detail.value);
       });
-      this.#bindRowActions("state", entry, {
+      this.#bindRowActions(entry, {
         entries: this.#stateEntries,
         list: this.#stateList,
         move: (from, to) => this.#moveState(from, to),
@@ -1018,11 +1023,11 @@
     }
     #describeState(entry, config) {
       const { ui } = getStrings(this.#lang);
-      const obj = this.#hass?.states[config.entity];
+      const obj = config.entity && this.#hass?.states[config.entity];
       const name = obj ? this.#hass.formatEntityName(obj) : config.entity;
       const title = name || config.label || ui.edit_state;
       requiredElement(entry.row, ".feature-title").textContent = title;
-      if (this.#editing?.entry === entry) {
+      if (this.#editing === entry) {
         this.#subTitle.textContent = title;
       }
       const description = [config.label, config.attribute].filter(Boolean).join(" \xB7 ");
@@ -1057,12 +1062,13 @@
       const states = this.#stateEntries.flatMap(({ committed }) => committed ? [{ ...committed }] : []);
       this.#publish({ ...this.#config, states }, { preserveFormDraft: !this.#hint.hidden });
     }
-    #appendControl(config, committed) {
+    #appendControl(committed) {
       const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild, true);
       const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild, true);
       const form = requiredElement(detail, "ha-form");
-      const kind = config.type || "button";
-      const entry = { row, detail, form, kind, committed: committed ? config : void 0 };
+      const kind = committed ? committed.type || "button" : "native";
+      const config = committed ?? { type: kind, entity: this.#config.entity };
+      const entry = { scope: "control", row, detail, form, kind, committed };
       form.hass = this.#hass;
       form.schema = controlSchema(kind, this.#hass?.services, this.#lang);
       form.data = { ...config };
@@ -1078,7 +1084,7 @@
           this.#attachVisibilityEditor(entry).catch(() => this.#showVisibilityEditorError(entry));
         }
       });
-      this.#bindRowActions("control", entry, {
+      this.#bindRowActions(entry, {
         entries: this.#entries,
         list: this.#list,
         move: (from, to) => this.#moveControl(from, to),
@@ -1158,16 +1164,16 @@
     #describe(entry, config) {
       const { controls, ui } = getStrings(this.#lang);
       const { row, detail, kind } = entry;
-      const obj = this.#hass?.states[config.entity];
+      const obj = config.entity && this.#hass?.states[config.entity];
       const name = obj ? this.#hass.formatEntityName(obj) : config.entity;
       const label = config.accessible_label || config.label || name;
-      requiredElement(row, ".feature-title").textContent = label || controls[kind || "button"];
-      if (this.#editing?.entry === entry) {
+      requiredElement(row, ".feature-title").textContent = label || controls[kind];
+      if (this.#editing === entry) {
         this.#subTitle.textContent = label || ui.edit_control;
       }
       const features = (Array.isArray(config.features) ? config.features : []).map((feature) => feature?.type).filter(Boolean).map((type) => localizeHa(this.#hass, `ui.panel.lovelace.editor.features.types.${type}.label`, type));
       const count = config.visibility?.length ?? 0;
-      const fallback = kind === "native" ? ui.no_features_selected : controls[kind || "button"];
+      const fallback = kind === "native" ? ui.no_features_selected : controls[kind];
       const base = features?.length ? features.join(", ") : fallback;
       const description = count ? `${base} \xB7 ${ui.conditional}` : base;
       const secondary = requiredElement(row, ".secondary");
@@ -1215,7 +1221,7 @@
       }
       try {
         validateControl(control, this.#lang);
-        if (entry.featureEditor && (control.entity !== entry.committed?.entity || !sameConfig(control.features, entry.committed.features))) {
+        if (control.type === "native" && entry.featureEditor && (entry.committed?.type !== "native" || control.entity !== entry.committed.entity || !sameConfig(control.features, entry.committed.features))) {
           validateFeatureSupport(entry.featureEditor, control, this.#lang);
         }
       } catch (error) {
@@ -1284,9 +1290,8 @@
   function serviceFor(control, stateObj) {
     if (!stateObj || stateObj.state === "unavailable") return;
     const domain = control.entity.split(".")[0];
-    switch (control.type || "button") {
-      case "button":
-        return [domain, pressServices[domain]];
+    if (!control.type || control.type === "button") return [domain, pressServices[domain]];
+    switch (control.type) {
       case "action":
         return control.perform_action.split(".");
       case "toggle":
