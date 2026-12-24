@@ -37,8 +37,9 @@
   missing entities, and unavailable numeric inputs produce an unknown result.
   Negating an unknown result still leaves it unknown. An `or` group with a
   matching condition is true even if another condition is unknown, and an
-  `and` group with a failing condition is false. Editor preview ignores
-  visibility conditions and `hide_unknown` / `hide_unavailable` filters on
-  individual states and control groups.
+  `and` group with a failing condition is false. Editor preview shows all
+  individual states and control groups by default; enabling **Preview live
+  conditions** evaluates `visibility`, `hide_unknown`, and `hide_unavailable`
+  for the current editor session without modifying saved YAML.
 - Browser and Companion App caching can keep an older module loaded after an
   upgrade until the frontend is reloaded.

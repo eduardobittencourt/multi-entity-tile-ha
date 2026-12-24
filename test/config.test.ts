@@ -203,29 +203,39 @@ test("live condition preview bridge tracks owners by snapshot, notifies only on 
     assert.equal(isLiveConditionPreview({ ...configA, name: undefined }), true);
     assert.equal(isLiveConditionPreview(configB), false);
 
-    // External mutation does not corrupt the registered snapshot.
-    const mutable = structuredClone(configA);
-    setLiveConditionPreview(ownerA, mutable);
+    // Re-registering an equivalent config does not notify again.
+    setLiveConditionPreview(ownerA, structuredClone(configA));
     assert.equal(calls, 1);
+
+    // Registering a distinct config clones the snapshot so later caller mutations do not affect it.
+    const mutable = {
+      entity: "light.desk",
+      name: "Mutable",
+      states: [{ entity: "sensor.temp", hide_unavailable: true }],
+    };
+    const expectedSnapshot = structuredClone(mutable);
+    setLiveConditionPreview(ownerA, mutable);
+    assert.equal(calls, 2);
     mutable.entity = "light.mutated";
-    assert.equal(isLiveConditionPreview(configA), true);
+    mutable.states[0]!.entity = "sensor.mutated";
+    assert.equal(isLiveConditionPreview(expectedSnapshot), true);
     assert.equal(isLiveConditionPreview(mutable), false);
 
     // Updating ownerA to a different config notifies once.
     const updatedA = { ...configA, name: "Desk" };
     setLiveConditionPreview(ownerA, updatedA);
-    assert.equal(calls, 2);
-    assert.equal(isLiveConditionPreview(configA), false);
+    assert.equal(calls, 3);
+    assert.equal(isLiveConditionPreview(expectedSnapshot), false);
     assert.equal(isLiveConditionPreview(updatedA), true);
 
     // Registering ownerB keeps both active; removing ownerA leaves ownerB active.
     setLiveConditionPreview(ownerB, configB);
-    assert.equal(calls, 3);
+    assert.equal(calls, 4);
     assert.equal(isLiveConditionPreview(updatedA), true);
     assert.equal(isLiveConditionPreview(configB), true);
 
     setLiveConditionPreview(ownerA, undefined);
-    assert.equal(calls, 4);
+    assert.equal(calls, 5);
     assert.equal(isLiveConditionPreview(updatedA), false);
     assert.equal(isLiveConditionPreview(configB), true);
 
@@ -233,7 +243,7 @@ test("live condition preview bridge tracks owners by snapshot, notifies only on 
     unsubscribe();
     unsubscribe();
     setLiveConditionPreview(ownerB, undefined);
-    assert.equal(calls, 4);
+    assert.equal(calls, 5);
     assert.equal(selfUnsubCalls, 1);
     assert.equal(isLiveConditionPreview(configB), false);
   } finally {
