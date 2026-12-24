@@ -42,6 +42,16 @@ original and open the copy for editing.
 - When swapping a control to an entity that does not support one or more
   configured features, the editor keeps the previously published control active
   until you remove the incompatible features and have at least one valid feature.
+- When any referenced entity (`entity`, `icon_entity`, `title_entity`,
+  `more_info_entity`, states, controls, or `visibility` conditions) is absent
+  from Home Assistant's current state list, the visual editor displays a
+  non-blocking warning banner listing the missing entity IDs, highlights
+  affected state and control rows with a **Missing entity** badge, and shows
+  the row's missing entity IDs in its detail view without blocking editing or
+  saving. Native `visibility` conditions that compare against another entity
+  through `state` or `state_not` values are intentionally not inspected (to
+  avoid false positives on literal state strings), so missing comparison
+  entities there do not produce warnings.
 
 ## Visibility for states and controls
 

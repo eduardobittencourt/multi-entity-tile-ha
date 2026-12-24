@@ -28,8 +28,8 @@
   adjusts its height as controls appear and disappear.
 - Visual editor with entity pickers, native feature configuration, entry
   duplication, drag-and-drop and keyboard reordering, live hidden-entry
-  indicators, session-only live condition preview, and English (`en`) /
-  Brazilian Portuguese (`pt-BR`) localization.
+  indicators, non-blocking missing-entity warnings, session-only live condition
+  preview, and English (`en`) / Brazilian Portuguese (`pt-BR`) localization.
 - Zero runtime dependencies: install a single prebuilt JavaScript module with
   selective `hass` update filtering.
 

@@ -3607,3 +3607,541 @@ test("editor row hidden badges handle visibility, hide_unknown/unavailable, pres
   assert.equal(result.afterClearStateVisibility.observers, 1);
   assert.equal(result.afterRemoveControl.observers, 0);
 });
+
+test("editor shows non-blocking top warning banner across card sources, states, controls and visibility", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.missing_primary",
+      icon_entity: "light.missing_icon",
+      title_entity: "sensor.missing_title",
+      more_info_entity: "switch.missing_more_info",
+      states: [
+        { entity: "sensor.missing_state" },
+        {
+          entity: "light.desk",
+          visibility: [{ condition: "state", entity_id: "binary_sensor.missing_state_vis", state: "v2.1" }],
+        },
+      ],
+      controls: [
+        {
+          type: "toggle",
+          entity: "switch.missing_ctrl",
+          visibility: [{ condition: "state", entity_id: "light.missing_primary", state: "on" }],
+        },
+        {
+          type: "native",
+          entity: "button.start",
+          features: [{ type: "button" }],
+          visibility: [
+            { condition: "numeric_state", entity_id: "sensor.missing_ctrl_vis", above: "0.5", below: "input_number.missing_limit" },
+            { condition: "location", target: { entity_id: "zone.missing_office" } },
+            { condition: "and", conditions: [{ condition: "not", conditions: { condition: "state", entity_id: "binary_sensor.missing_nested", state: "on" } }] },
+            { condition: "sun", after: "sunset" },
+          ],
+        },
+      ],
+    });
+
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+
+    const root = editor.shadowRoot;
+    const banner = root.querySelector<FixtureElement>(".missing-warning")!;
+    const bannerText = root.querySelector<FixtureElement>(".missing-warning-text")!;
+    const initialBanner = {
+      hidden: banner.hidden,
+      role: banner.getAttribute("role"),
+      text: bannerText.textContent,
+    };
+
+    // Editing content while entities are missing remains non-blocking and publishes config-changed.
+    const contentForm = root.querySelector<FixtureElement>(".content")!;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...contentForm.data, name: "Still editable", icon_entity: "light.desk" } },
+    }));
+    const publishedAfterContentEdit = published.at(-1)?.name;
+    const bannerAfterFixingIcon = bannerText.textContent;
+
+    // Reordering and duplicating states while entities are missing still publish normally.
+    root.querySelector<FixtureElement>(".state-entries .handle")!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowDown" }),
+    );
+    const publishedCountAfterReorder = published.length;
+    root.querySelector<FixtureElement>('.state-entries [data-action="duplicate"]')!.click();
+    const publishedCountAfterDuplicate = published.length;
+    root.querySelector<FixtureElement>(".back-button")!.click();
+
+    // Switching every reference to existing entities clears the banner.
+    editor.setConfig({
+      entity: "light.desk",
+      icon_entity: "light.desk",
+      title_entity: "light.desk",
+      more_info_entity: "lock.desk",
+      states: [{ entity: "sensor.progress" }],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    });
+    const clearedBanner = { hidden: banner.hidden, text: bannerText.textContent };
+
+    editor.remove();
+    return {
+      initialBanner,
+      publishedAfterContentEdit,
+      bannerAfterFixingIcon,
+      publishedCountAfterReorder,
+      publishedCountAfterDuplicate,
+      clearedBanner,
+    };
+  });
+
+  assert.deepEqual(result.initialBanner, {
+    hidden: false,
+    role: "status",
+    text: "Missing entities: light.missing_primary, light.missing_icon, sensor.missing_title, switch.missing_more_info, sensor.missing_state, binary_sensor.missing_state_vis, switch.missing_ctrl, sensor.missing_ctrl_vis, input_number.missing_limit, zone.missing_office, binary_sensor.missing_nested, sun.sun",
+  });
+  assert.equal(result.publishedAfterContentEdit, "Still editable");
+  assert.equal(
+    result.bannerAfterFixingIcon,
+    "Missing entities: light.missing_primary, sensor.missing_title, switch.missing_more_info, sensor.missing_state, binary_sensor.missing_state_vis, switch.missing_ctrl, sensor.missing_ctrl_vis, input_number.missing_limit, zone.missing_office, binary_sensor.missing_nested, sun.sun",
+  );
+  assert.equal(result.publishedCountAfterReorder, 2);
+  assert.equal(result.publishedCountAfterDuplicate, 3);
+  assert.deepEqual(result.clearedBanner, { hidden: true, text: "" });
+});
+
+test("editor marks missing state and control rows, coexists with hidden badges, and updates detail hints", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    const hass = window.makeHass({ language: "en" });
+    editor.hass = hass;
+    editor.setConfig({
+      entity: "light.desk",
+      states: [
+        { entity: "sensor.gone_state", label: "Temp" },
+        {
+          entity: "switch.desk",
+          label: "Desk",
+          visibility: [{ condition: "state", entity_id: "binary_sensor.gone_vis", state: "on" }],
+        },
+        { entity: "sensor.progress", label: "OK" },
+      ],
+      controls: [
+        {
+          type: "toggle",
+          entity: "switch.gone_ctrl",
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+        {
+          type: "native",
+          entity: "button.start",
+          features: [{ type: "button" }],
+          visibility: [{ condition: "state", entity_id: "sensor.gone_ctrl_vis", state: "on" }],
+        },
+      ],
+    });
+
+    const root = editor.shadowRoot;
+    const readRow = (row: FixtureElement) => ({
+      isMissing: row.classList.contains("is-missing"),
+      isHidden: row.classList.contains("is-hidden"),
+      secondary: row.querySelector(".secondary")!.textContent,
+      missingBadgeVisible: !row.querySelector<FixtureElement>(".missing-badge")!.hidden,
+      missingBadgeText: row.querySelector(".missing-badge")!.textContent,
+      missingBadgeTitle: row.querySelector<FixtureElement>(".missing-badge")!.title,
+      hiddenBadgeVisible: !row.querySelector<FixtureElement>(".hidden-badge")!.hidden,
+    });
+    const stateRows = () => [...root.querySelectorAll<FixtureElement>(".state-entries .feature")].map(readRow);
+    const controlRows = () => [...root.querySelectorAll<FixtureElement>(".entries .feature")].map(readRow);
+
+    const initialStates = stateRows();
+    const initialControls = controlRows();
+
+    // Open state row missing only in visibility: detail .missing-hint shows warning, .hint stays hidden.
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="edit"]')[1]!.click();
+    const stateDetailHint = {
+      missingHidden: root.querySelector<FixtureElement>(".state-detail .missing-hint")!.hidden,
+      missingText: root.querySelector(".state-detail .missing-hint")!.textContent,
+      errorHintHidden: root.querySelector<FixtureElement>(".state-detail .hint")!.hidden,
+    };
+    root.querySelector<FixtureElement>(".back-button")!.click();
+
+    // Open control row missing its own entity: detail .missing-hint shows warning, .hint stays hidden.
+    root.querySelectorAll<FixtureElement>('.entries [data-action="edit"]')[0]!.click();
+    const controlDetailHint = {
+      missingHidden: root.querySelector<FixtureElement>(".control-detail .missing-hint")!.hidden,
+      missingText: root.querySelector(".control-detail .missing-hint")!.textContent,
+      errorHintHidden: root.querySelector<FixtureElement>(".control-detail .hint")!.hidden,
+    };
+
+    // Editing control entity to an existing entity clears that row's warning immediately.
+    const ctrlForm = root.querySelector<FixtureElement>(".control-detail ha-form")!;
+    ctrlForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...ctrlForm.data, entity: "switch.desk" } },
+    }));
+    const afterFixingControl = {
+      missingHidden: root.querySelector<FixtureElement>(".control-detail .missing-hint")!.hidden,
+      rowMissing: root.querySelectorAll<FixtureElement>(".entries .feature")[0]!.classList.contains("is-missing"),
+    };
+    root.querySelector<FixtureElement>(".back-button")!.click();
+
+    // Uncommitted native control draft pointing to a missing entity still updates warnings & cleans up on remove.
+    root.querySelector<FixtureElement>(".add-control")!.click();
+    const draftForm = root.querySelector<FixtureElement>(".control-detail ha-form")!;
+    draftForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...draftForm.data, entity: "light.draft_missing" } },
+    }));
+    const draftWarning = {
+      detailText: root.querySelector(".control-detail .missing-hint")!.textContent,
+      bannerHasDraft: root.querySelector(".missing-warning-text")!.textContent!.includes("light.draft_missing"),
+    };
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="remove"]')[2]!.click();
+    const bannerAfterRemovingDraft = root.querySelector(".missing-warning-text")!.textContent!.includes("light.draft_missing");
+
+    editor.remove();
+    return {
+      initialStates, initialControls, stateDetailHint, controlDetailHint,
+      afterFixingControl, draftWarning, bannerAfterRemovingDraft,
+    };
+  });
+
+  assert.deepEqual(result.initialStates, [
+    {
+      isMissing: true, isHidden: false, secondary: "Temp",
+      missingBadgeVisible: true, missingBadgeText: "Missing entity",
+      missingBadgeTitle: "Missing entity: sensor.gone_state", hiddenBadgeVisible: false,
+    },
+    {
+      isMissing: true, isHidden: true, secondary: "Desk · Conditional",
+      missingBadgeVisible: true, missingBadgeText: "Missing entity",
+      missingBadgeTitle: "Missing entity: binary_sensor.gone_vis", hiddenBadgeVisible: true,
+    },
+    {
+      isMissing: false, isHidden: false, secondary: "OK",
+      missingBadgeVisible: false, missingBadgeText: "Missing entity",
+      missingBadgeTitle: "", hiddenBadgeVisible: false,
+    },
+  ]);
+  assert.deepEqual(result.initialControls, [
+    {
+      isMissing: true, isHidden: true, secondary: "Toggle / Lock · Conditional",
+      missingBadgeVisible: true, missingBadgeText: "Missing entity",
+      missingBadgeTitle: "Missing entity: switch.gone_ctrl", hiddenBadgeVisible: true,
+    },
+    {
+      isMissing: true, isHidden: true, secondary: "button · Conditional",
+      missingBadgeVisible: true, missingBadgeText: "Missing entity",
+      missingBadgeTitle: "Missing entity: sensor.gone_ctrl_vis", hiddenBadgeVisible: true,
+    },
+  ]);
+  assert.deepEqual(result.stateDetailHint, {
+    missingHidden: false,
+    missingText: "Missing entity: binary_sensor.gone_vis",
+    errorHintHidden: true,
+  });
+  assert.deepEqual(result.controlDetailHint, {
+    missingHidden: false,
+    missingText: "Missing entity: switch.gone_ctrl",
+    errorHintHidden: true,
+  });
+  assert.deepEqual(result.afterFixingControl, { missingHidden: true, rowMissing: false });
+  assert.deepEqual(result.draftWarning, {
+    detailText: "Missing entity: light.draft_missing",
+    bannerHasDraft: true,
+  });
+  assert.equal(result.bannerAfterRemovingDraft, false);
+});
+
+test("editor missing-entity warnings filter hass updates strictly, handle undefined hass and localize dynamically", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.setConfig({
+      entity: "light.desk",
+      states: [{ entity: "sensor.temp_missing" }],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    });
+
+    const root = editor.shadowRoot;
+    const banner = root.querySelector<FixtureElement>(".missing-warning")!;
+    const bannerText = root.querySelector<FixtureElement>(".missing-warning-text")!;
+    const stateRow = root.querySelector<FixtureElement>(".state-entries .feature")!;
+    const stateBadge = stateRow.querySelector<FixtureElement>(".missing-badge")!;
+    const controlRow = root.querySelector<FixtureElement>(".entries .feature")!;
+
+    // Open state detail to keep .missing-hint mounted in DOM for MutationObserver and localization checks.
+    stateRow.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const stateDetailHint = root.querySelector<FixtureElement>(".state-detail .missing-hint")!;
+    root.querySelector<FixtureElement>(".back-button")!.click();
+
+    // No warnings when hass is undefined.
+    const withoutHassInitially = {
+      bannerHidden: banner.hidden,
+      rowMissing: stateRow.classList.contains("is-missing"),
+      badgeHidden: stateBadge.hidden,
+      detailHidden: stateDetailHint.hidden,
+    };
+
+    // Setting hass shows the EN warning.
+    let hass = window.makeHass({ language: "en" });
+    hass.states["sensor.unrelated"] = { entity_id: "sensor.unrelated", state: "0" };
+    editor.hass = hass;
+    const enSingle = {
+      bannerHidden: banner.hidden,
+      bannerText: bannerText.textContent,
+      badgeText: stateBadge.textContent,
+      badgeTitle: stateBadge.title,
+      detailText: stateDetailHint.textContent,
+    };
+
+    // Observe mutations on banner, state row, and detail hint during unrelated + existing-entity value updates.
+    let mutations = 0;
+    const observer = new MutationObserver((records) => { mutations += records.length; });
+    const opts = { attributes: true, childList: true, characterData: true, subtree: true };
+    observer.observe(banner, opts);
+    observer.observe(stateBadge, opts);
+    observer.observe(stateDetailHint, opts);
+
+    let bannerTextWrites = 0;
+    const textDesc = Object.getOwnPropertyDescriptor(Node.prototype, "textContent")!;
+    Object.defineProperty(bannerText, "textContent", {
+      configurable: true,
+      get() { return textDesc.get!.call(this); },
+      set(value) { bannerTextWrites++; textDesc.set!.call(this, value); },
+    });
+
+    for (let i = 1; i <= 10; i++) {
+      hass = {
+        ...hass,
+        states: {
+          ...hass.states,
+          "sensor.unrelated": { entity_id: "sensor.unrelated", state: String(i) },
+          "light.desk": { entity_id: "light.desk", state: i % 2 === 0 ? "on" : "off" },
+        },
+      };
+      editor.hass = hass;
+    }
+    await Promise.resolve();
+    const writesOnUnrelatedAndValueChanges = { mutations, bannerTextWrites };
+    observer.disconnect();
+    delete (bannerText as unknown as Record<string, unknown>).textContent;
+
+    // An existing tracked entity disappearing triggers the warning immediately (now plural).
+    const statesWithoutSwitch = { ...hass.states };
+    delete statesWithoutSwitch["switch.desk"];
+    hass = { ...hass, states: statesWithoutSwitch };
+    editor.hass = hass;
+    const afterDisappearEn = {
+      bannerText: bannerText.textContent,
+      controlMissing: controlRow.classList.contains("is-missing"),
+    };
+
+    // Switch dynamically to pt-BR (plural, then singular when one entity reappears).
+    hass = { ...hass, language: "pt-BR", locale: { language: "pt-BR" } };
+    editor.hass = hass;
+    const ptPlural = {
+      bannerText: bannerText.textContent,
+      badgeText: stateBadge.textContent,
+      badgeTitle: stateBadge.title,
+      detailText: stateDetailHint.textContent,
+    };
+
+    hass = {
+      ...hass,
+      states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state: "off" } },
+    };
+    editor.hass = hass;
+    const ptSingular = {
+      bannerText: bannerText.textContent,
+      controlMissing: controlRow.classList.contains("is-missing"),
+    };
+
+    // Remaining missing entity appears -> all warnings clear.
+    hass = {
+      ...hass,
+      states: { ...hass.states, "sensor.temp_missing": { entity_id: "sensor.temp_missing", state: "21" } },
+    };
+    editor.hass = hass;
+    const afterAllAppear = {
+      bannerHidden: banner.hidden,
+      rowMissing: stateRow.classList.contains("is-missing"),
+      badgeHidden: stateBadge.hidden,
+      detailHidden: stateDetailHint.hidden,
+    };
+
+    // Remove entity again, then clear hass to undefined -> warnings hide cleanly.
+    const statesAgainMissing = { ...hass.states };
+    delete statesAgainMissing["sensor.temp_missing"];
+    editor.hass = { ...hass, states: statesAgainMissing };
+    const beforeClearHass = !banner.hidden;
+    editor.hass = undefined;
+    const afterClearHass = {
+      bannerHidden: banner.hidden,
+      rowMissing: stateRow.classList.contains("is-missing"),
+      badgeHidden: stateBadge.hidden,
+      detailHidden: stateDetailHint.hidden,
+    };
+
+    editor.remove();
+    return {
+      withoutHassInitially, enSingle, writesOnUnrelatedAndValueChanges,
+      afterDisappearEn, ptPlural, ptSingular, afterAllAppear, beforeClearHass, afterClearHass,
+    };
+  });
+
+  assert.deepEqual(result.withoutHassInitially, {
+    bannerHidden: true, rowMissing: false, badgeHidden: true, detailHidden: true,
+  });
+  assert.deepEqual(result.enSingle, {
+    bannerHidden: false,
+    bannerText: "Missing entity: sensor.temp_missing",
+    badgeText: "Missing entity",
+    badgeTitle: "Missing entity: sensor.temp_missing",
+    detailText: "Missing entity: sensor.temp_missing",
+  });
+  assert.deepEqual(result.writesOnUnrelatedAndValueChanges, { mutations: 0, bannerTextWrites: 0 });
+  assert.deepEqual(result.afterDisappearEn, {
+    bannerText: "Missing entities: sensor.temp_missing, switch.desk",
+    controlMissing: true,
+  });
+  assert.deepEqual(result.ptPlural, {
+    bannerText: "Entidades inexistentes: sensor.temp_missing, switch.desk",
+    badgeText: "Entidade inexistente",
+    badgeTitle: "Entidade inexistente: sensor.temp_missing",
+    detailText: "Entidade inexistente: sensor.temp_missing",
+  });
+  assert.deepEqual(result.ptSingular, {
+    bannerText: "Entidade inexistente: sensor.temp_missing",
+    controlMissing: false,
+  });
+  assert.deepEqual(result.afterAllAppear, {
+    bannerHidden: true, rowMissing: false, badgeHidden: true, detailHidden: true,
+  });
+  assert.equal(result.beforeClearHass, true);
+  assert.deepEqual(result.afterClearHass, {
+    bannerHidden: true, rowMissing: false, badgeHidden: true, detailHidden: true,
+  });
+});
+
+test("editor refreshes card-level missing warnings on rejected Content drafts and wraps row badges in narrow layouts", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      icon_entity: "sensor.old_missing_icon",
+      states: [
+        {
+          entity: "sensor.missing_and_hidden",
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+      ],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot!;
+    const contentForm = root.querySelector<FixtureElement>(".content")!;
+    const interactionsForm = root.querySelector<FixtureElement>(".interactions")!;
+    const bannerText = root.querySelector<HTMLElement>(".missing-warning-text")!;
+    const configHint = root.querySelector<HTMLElement>(".config-hint")!;
+
+    const initialBanner = bannerText.textContent;
+
+    // Rejected Content edit (blank primary entity + changed icon_entity) updates warning without publishing.
+    const invalidDraft = { ...contentForm.data, entity: "", icon_entity: "sensor.new_missing_icon" };
+    contentForm.data = invalidDraft;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: invalidDraft } }));
+    const onRejected = {
+      publishedCount: published.length,
+      hintVisible: !configHint.hidden,
+      bannerText: bannerText.textContent,
+    };
+
+    // Valid Interactions edit while Content draft is rejected preserves Content draft warnings and adds more_info_entity.
+    interactionsForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...interactionsForm.data, more_info_entity: "sensor.missing_more" } },
+    }));
+    const afterInteraction = {
+      publishedCount: published.length,
+      bannerText: bannerText.textContent,
+    };
+
+    // Recover Content draft with existing entities -> only more_info_entity remains missing.
+    const recoveredDraft = { ...invalidDraft, entity: "light.desk", icon_entity: "light.desk" };
+    contentForm.data = recoveredDraft;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: recoveredDraft } }));
+    const afterRecovery = {
+      publishedCount: published.length,
+      hintHidden: configHint.hidden,
+      bannerText: bannerText.textContent,
+    };
+
+    // Verify narrow-row badge wrapping in EN and pt-BR: badges stay within .feature-content and don't overlap edit button.
+    root.querySelector<FixtureElement>(".states-panel")!.expanded = true;
+    editor.style.width = "300px";
+    for (const button of root.querySelectorAll<HTMLElement>(".state-entries ha-icon-button")) {
+      button.style.display = "inline-block";
+      button.style.width = "36px";
+    }
+    const measureRow = () => {
+      const row = root.querySelector<HTMLElement>(".state-entries .feature")!;
+      const contentRect = row.querySelector<HTMLElement>(".feature-content")!.getBoundingClientRect();
+      const textRect = row.querySelector<HTMLElement>(".feature-text")!.getBoundingClientRect();
+      const badgesRect = row.querySelector<HTMLElement>(".row-badges")!.getBoundingClientRect();
+      const editRect = row.querySelector<HTMLElement>('[data-action="edit"]')!.getBoundingClientRect();
+      const missingBadge = row.querySelector<HTMLElement>(".missing-badge")!;
+      const hiddenBadge = row.querySelector<HTMLElement>(".hidden-badge")!;
+      const missingRect = missingBadge.getBoundingClientRect();
+      const hiddenRect = hiddenBadge.getBoundingClientRect();
+      const badges = [missingRect, hiddenRect];
+      return {
+        bothVisible: !missingBadge.hidden && !hiddenBadge.hidden,
+        textFits: [missingBadge, hiddenBadge].every((badge) => badge.scrollWidth <= badge.clientWidth),
+        positiveWidths: textRect.width > 0 && badgesRect.width > 0 && badges.every((rect) => rect.width > 0),
+        withinContent: [badgesRect, ...badges].every((rect) =>
+          rect.left >= contentRect.left && rect.right <= contentRect.right),
+        noOverlapText: badges.every((rect) => rect.left >= textRect.right),
+        noOverlapEdit: [badgesRect, ...badges].every((rect) => rect.right <= editRect.left),
+        wrapped: hiddenRect.top >= missingRect.bottom,
+      };
+    };
+    const narrowEn = measureRow();
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const narrowPt = measureRow();
+
+    editor.remove();
+    return { initialBanner, onRejected, afterInteraction, afterRecovery, narrowEn, narrowPt };
+  });
+
+  assert.equal(result.initialBanner, "Missing entities: sensor.old_missing_icon, sensor.missing_and_hidden");
+  assert.deepEqual(result.onRejected, {
+    publishedCount: 0,
+    hintVisible: true,
+    bannerText: "Missing entities: sensor.new_missing_icon, sensor.missing_and_hidden",
+  });
+  assert.deepEqual(result.afterInteraction, {
+    publishedCount: 1,
+    bannerText: "Missing entities: sensor.new_missing_icon, sensor.missing_more, sensor.missing_and_hidden",
+  });
+  assert.deepEqual(result.afterRecovery, {
+    publishedCount: 2,
+    hintHidden: true,
+    bannerText: "Missing entities: sensor.missing_more, sensor.missing_and_hidden",
+  });
+  const expectedRow = {
+    bothVisible: true, textFits: true, positiveWidths: true, withinContent: true,
+    noOverlapText: true, noOverlapEdit: true, wrapped: true,
+  };
+  assert.deepEqual(result.narrowEn, expectedRow);
+  assert.deepEqual(result.narrowPt, expectedRow);
+});
