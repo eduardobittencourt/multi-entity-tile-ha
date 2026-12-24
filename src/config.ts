@@ -16,10 +16,17 @@ export function validateState(state: Partial<StateConfig>, lang = resolveLanguag
   if (!isEntityId(state?.entity)) {
     throw new Error(getStrings(lang).errors.missing_state_entity);
   }
+  validateVisibility(state.visibility, state.entity, lang);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateVisibility(value: unknown, entity: string, lang: Language) {
+  if (value !== undefined && (!Array.isArray(value) || value.some((item) => !isRecord(item)))) {
+    throw new Error(getStrings(lang).errors.invalid_visibility(entity));
+  }
 }
 
 function validateEntities(list: unknown, key: "states" | "controls", lang: Language): asserts list is { entity: string }[] | undefined {
@@ -44,6 +51,7 @@ export function validateConfig(config: unknown, lang = resolveLanguage()): asser
       config.features.some((feature) => typeof feature?.type !== "string" || !feature.type.trim()))) {
     throw new Error(errors.invalid_features);
   }
+  for (const state of config.states ?? []) validateState(state, lang);
   for (const control of config.controls ?? []) validateControl(control, lang);
 }
 
@@ -69,10 +77,7 @@ export function validateControl(control: ControlDraft, lang = resolveLanguage())
   if (control.data !== undefined && !isRecord(control.data)) {
     throw new Error(errors.invalid_control_data(control.entity));
   }
-  if (control.visibility !== undefined && (!Array.isArray(control.visibility) ||
-      control.visibility.some((item) => !isRecord(item)))) {
-    throw new Error(errors.invalid_visibility(control.entity));
-  }
+  validateVisibility(control.visibility, control.entity, lang);
 }
 
 export function sameConfig(previous: unknown, next: unknown): boolean {

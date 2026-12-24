@@ -4,7 +4,7 @@
 
 <h1 align="center">Multi-Entity Tile for Home Assistant</h1>
 
-<p align="center">A Lovelace Tile card with independent entity sources for the icon, title, states, and native Tile features, including per-control visibility conditions.</p>
+<p align="center">A Lovelace Tile card with independent entity sources for the icon, title, states, and native Tile features, including visibility conditions for individual states and controls.</p>
 
 [![Validate](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml/badge.svg)](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml)
 [![Marketplace custom repository](https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
@@ -21,10 +21,10 @@
   sizing, spacing, typography, icons, and state colors.
 - Supports native Tile card features from any entity, up to three columns per
   row below the header in inline mode.
-- Per-control visibility using Home Assistant's native condition editor
-  (`state`, `numeric_state`, `user`, `screen`, `time`, `location`, `template`,
-  `sun`, `zone`, `device`, `and`, `or`, `not`), with automatic card-height
-  adjustment.
+- Visibility for each state and control group using Home Assistant's
+  native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
+  `location`, `template`, `sun`, `zone`, `device`, `and`, `or`, `not`). The card
+  adjusts its height as controls appear and disappear.
 - Visual editor with entity pickers, native feature configuration, drag-and-drop
   and keyboard reordering, and English (`en`) / Brazilian Portuguese (`pt-BR`)
   localization.
@@ -70,6 +70,10 @@ title_entity: light.living_room_group
 states:
   - entity: light.living_room
     attribute: brightness
+    visibility:
+      - condition: state
+        entity_id: light.living_room
+        state: "on"
   - entity: sensor.living_room_power
 controls:
   - type: native
@@ -102,8 +106,8 @@ electric car, solar and battery setup, and air purifier.
 - Legacy control types (`button`, `toggle`, `action`, `more-info`) remain
   supported for existing cards, while new controls created in the visual editor
   use native Tile features.
-- In editor preview mode, all controls stay visible regardless of their
-  `visibility` conditions so you can inspect and edit them.
+- Editor preview ignores `visibility` conditions on individual states and
+  controls. The card-level `hide_state` setting still hides the state line.
 
 ## Support and security
 

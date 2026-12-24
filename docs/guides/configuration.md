@@ -10,7 +10,7 @@
 | `icon_entity`, `icon` | Dynamic entity driving the icon and optional explicit icon override. Tapping the icon follows the native Tile action (for example toggling a light) or `icon_tap_action`. |
 | `title_entity`, `name` | Entity driving the card title and optional native Tile `name` configuration. |
 | `more_info_entity` | Entity opened when a card action uses `more-info` without an explicit `entity` (and default card tap target). |
-| `states` | Ordered list of state entries (`entity`, optional `attribute`, optional `label`). Managed in the **Displayed states** panel with entity-scoped attribute picking and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
+| `states` | Ordered list of state entries (`entity`, optional `attribute`, `label`, and `visibility`). Managed in the **Displayed states** panel with entity-scoped attribute picking and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
 | `controls` | Ordered list of control groups. Native groups use `type: native`, `entity`, native Tile `features`, and optional `visibility` conditions. |
 | `color` | Native Tile color selector. Defaults to the state color of the icon entity. |
 | `show_entity_picture` | Displays the icon entity picture instead of the icon. |
@@ -41,18 +41,25 @@ pencil icon to reopen a group's entity, features, and visibility settings.
   configured features, the editor keeps the previously published control active
   until you remove the incompatible features and have at least one valid feature.
 
-## Per-control visibility
+## Visibility for states and controls
 
-Each control group includes a **Visibility** section powered by Home Assistant's
+Use the pencil icon in **Displayed states** or **Controls** and expand
+**Visibility**. Each entry has its own conditions, powered by Home Assistant's
 native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
 `location`, `template`, `sun`, `zone`, `device`, `and`, `or`, `not`).
 
+- All conditions in an entry's `visibility` list must match. An omitted or empty
+  list leaves the entry visible. A `state` or `numeric_state` condition without
+  an explicit entity uses the entry's own entity.
+- Visible states keep their configured order. When every state is hidden,
+  the state line disappears. The card only uses its default state when the
+  `states` option is omitted.
 - Hidden controls are removed from the Tile layout and the card recalculates its
   grid height automatically.
-- In dashboard edit preview mode, all controls stay visible so you can inspect
-  and modify them.
+- Dashboard edit preview ignores each entry's conditions. The card-level
+  `hide_state` option still takes precedence over all state entries.
 - If Home Assistant's native condition evaluator is unavailable, the card
-  hides controls whose visibility it cannot determine. See the
+  hides states and controls whose visibility it cannot determine. See the
   [fallback limits](compatibility.md#known-limits).
 
 ## Examples
@@ -117,6 +124,10 @@ features_position: bottom
 states:
   - entity: sensor.washer_progress
   - entity: sensor.washer_progress_percent
+    visibility:
+      - condition: state
+        entity_id: sensor.washer_progress
+        state: running
 controls:
   - type: native
     entity: select.washer_cycle

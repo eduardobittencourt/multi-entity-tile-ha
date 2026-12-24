@@ -45,6 +45,7 @@ export type StateConfig = {
   entity: string;
   attribute?: string;
   label?: string;
+  visibility?: VisibilityCondition[];
 };
 
 type ControlFields = {
@@ -187,7 +188,10 @@ export interface NativeTileConstructor {
   new(): NativeTile;
   getConfigElement(): Promise<HTMLElement>;
 }
-export interface TileRenderer extends NativeTile { configure(config: CardConfig): void }
+export interface TileRenderer extends NativeTile {
+  configure(config: CardConfig, dynamicStates?: boolean): void;
+  setVisibleStates(states: StateConfig[]): void;
+}
 export interface VisibilityObserver extends HTMLElement {
   hass: HomeAssistant | undefined;
   visible: boolean;
@@ -205,6 +209,8 @@ interface EditorRow {
   row: HAElement;
   detail: HAElement;
   form: HAElement;
+  visibilityEditor?: HAElement;
+  loadingVisibility?: boolean;
 }
 export interface StateEntry extends EditorRow {
   scope: "state";
@@ -215,8 +221,6 @@ export interface ControlEntry extends EditorRow {
   committed?: ControlConfig;
   kind: ControlKind;
   featureEditor?: HAElement;
-  visibilityEditor?: HAElement;
-  loadingVisibility?: boolean;
 }
 export type EditorEntry = StateEntry | ControlEntry;
 export interface VisibilityDependencies { entityIds: string[]; hasLocation: boolean; trackAllZones: boolean }

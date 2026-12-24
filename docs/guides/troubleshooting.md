@@ -33,10 +33,10 @@ editor checks feature compatibility against the new entity:
 - Until the replacement is valid, the previously saved control stays active on
   the card so your dashboard does not break mid-edit.
 
-## Conditional control stays visible while editing
+## Conditional state or control stays visible while editing
 
-This is intentional: in dashboard edit preview mode (`preview = true`), all
-controls remain visible so you can inspect and configure them. Exit edit mode to
+Dashboard edit preview (`preview = true`) keeps conditional states and controls
+visible so you can inspect and configure them. Exit edit mode to
 observe live `visibility` evaluation.
 
 ## Reporting issues safely

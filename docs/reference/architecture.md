@@ -39,7 +39,7 @@ filename and resource URL. Source maps are generated locally for coverage and
 are not required by Home Assistant. The card registers five custom elements.
 
 - `multi-entity-tile` (`MultiEntityTile`): public Lovelace card element. Owns
-  configuration validation, selective `hass` update filtering, per-control
+  configuration validation, selective `hass` update filtering, state and control
   visibility observers, grid sizing, and mounting the inner Tile renderer.
 - `multi-entity-tile-renderer` (`createTileRenderer`): subclass adapter around
   Home Assistant's `hui-tile-card`. Translates multi-entity sources into a
@@ -51,7 +51,7 @@ are not required by Home Assistant. The card registers five custom elements.
   `hui-card-feature` with an explicit `{ entity_id }` context, or renders
   `ha-control-button` for legacy control types.
 - `multi-entity-tile-visibility`: hidden observer element used to evaluate
-  per-control `visibility` rules. Reuses `hui-card`'s condition mixin when
+  `visibility` rules for states and controls. Reuses `hui-card`'s condition mixin when
   present, falling back to a self-contained evaluator when unavailable.
 - `multi-entity-tile-editor` (`MultiEntityTileEditor`): visual editor using
   Home Assistant's `ha-form`, `ha-sortable`, `hui-card-features-editor`, and
@@ -65,12 +65,12 @@ Home Assistant passes a new `hass` reference on every state change across the
 entire instance. `MultiEntityTile`:
 
 1. Tracks the entity IDs used by the mounted Tile (`entity`, `icon_entity`,
-   `title_entity`, `more_info_entity`, `states`, and visible controls). An
-   entity used only by a hidden control can change without updating the Tile.
-   When the control becomes visible, including in preview, the new Tile gets
-   the latest `hass` snapshot.
+   `title_entity`, `more_info_entity`, visible states and visible controls).
+   Entities used only by hidden entries can change without updating the Tile.
+   When an entry becomes visible, including in preview, the Tile receives the
+   latest `hass` snapshot.
 2. Tracks dependencies separately for each visibility observer, including
-   nested conditions, the current control entity when implicit, `entity_id`,
+   nested conditions, the current entry's entity when implicit, `entity_id`,
    `entity`, `zone`, and entity references in `above` and `below`. Quoted
    decimal thresholds are numeric literals. Groups with `sun` conditions
    also track `sun.sun`.
@@ -82,7 +82,7 @@ entire instance. `MultiEntityTile`:
 The native Lovelace evaluator can resolve entity IDs in `state` and
 `state_not` values, including lists and legacy conditions without a
 `condition` key. The observer tracks these references separately from the
-entity being tested, even when that entity defaults to the current control.
+entity being tested, even when that entity defaults to the current entry.
 The frontend delegates core `state` conditions with `entity_id` to the
 server through a subscription. The card's fallback evaluator compares
 values literally.
@@ -97,12 +97,18 @@ collected in one pass per `hass.states` snapshot.
 
 ## Visibility deduplication and layout updates
 
-Controls with identical visibility conditions and current-entity context
+States and controls with identical visibility conditions and entity context
 share a single `multi-entity-tile-visibility` observer. Each observer reports
-changed results for its controls. The card applies changes synchronously
+changed results for its entries. The card applies changes synchronously
 after forwarding `hass` to the affected observers. Notifications from
 external listeners are batched via `queueMicrotask`. A synchronous refresh
 also applies any pending results without evaluating conditions again.
+
+The visibility mask stores controls first and states second. Changes limited
+to states refresh only the content owned by the adapter in the secondary
+slot, keeping the Tile and feature widgets mounted. Lists with conditional
+states always use this slot so the adapter can switch between an empty
+line, a single state and multiple states without replacing the Tile.
 
 When the visible controls change, the card remounts the Tile so native
 feature slots bind to the correct entities. If the grid dimensions change,
