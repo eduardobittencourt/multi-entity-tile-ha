@@ -10,7 +10,7 @@
 | `icon_entity`, `icon` | Dynamic entity driving the icon and optional explicit icon override. Tapping the icon follows the native Tile action (for example toggling a light) or `icon_tap_action`. |
 | `title_entity`, `name` | Entity driving the card title and optional native Tile `name` configuration. |
 | `more_info_entity` | Entity opened when a card action uses `more-info` without an explicit `entity` (and default card tap target). |
-| `states` | Ordered list of state entries (`entity`, optional `attribute`, `label`, `hide_unknown`, `hide_unavailable`, and `visibility`). Managed in the **Displayed states** panel with entity-scoped attribute picking and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
+| `states` | Ordered list of state entries (`entity`, optional `attribute`, `label`, `hide_unknown`, `hide_unavailable`, and `visibility`). Managed in the **Displayed states** panel with entity-scoped attribute picking, duplication, and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
 | `controls` | Ordered list of control groups. Native groups use `type: native`, `entity`, native Tile `features`, and optional `visibility` conditions. |
 | `color` | Native Tile color selector. Defaults to the state color of the icon entity. |
 | `show_entity_picture` | Displays the icon entity picture instead of the icon. |
@@ -28,7 +28,9 @@ through to the underlying Tile card.
 Expand **Controls** in the visual editor and select **Add control**. Choose
 the target entity, then use **Add feature** to pick a Tile feature it supports.
 Each control group can contain multiple features for the same entity. Use the
-pencil icon to reopen a group's entity, features, and visibility settings.
+pencil icon to reopen a group's entity, features, and visibility settings, or
+the copy icon on any state or control row to duplicate it directly below the
+original and open the copy for editing.
 
 - Drag a control group by its handle to reorder it, or focus the handle and
   press the **Up** / **Down** arrow keys.

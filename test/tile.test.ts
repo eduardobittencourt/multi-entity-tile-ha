@@ -2469,3 +2469,588 @@ test("state editor toggles hide_unknown and hide_unavailable, cleans false value
   assert.deepEqual(result.cleaned, { entity: "sensor.progress", label: "Job" });
   assert.deepEqual(result.hasFlags, [false, false]);
 });
+
+test("editor duplicates states immediately after original, deep-clones visibility, restores focus and reorders", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      states: [
+        {
+          entity: "light.desk",
+          attribute: "brightness",
+          label: "Desk",
+          hide_unknown: true,
+          hide_unavailable: true,
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+        { entity: "sensor.progress", label: "Progress" },
+      ],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    const actionOrder = [...root.querySelectorAll<FixtureElement>(".state-entries .feature:first-child ha-icon-button")]
+      .map((btn) => btn.dataset.action);
+
+    // Duplicate the first state.
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="duplicate"]')[0]!.click();
+    const openedCopy = !root.querySelector<FixtureElement>(".sub-view")!.hidden;
+    const subTitle = root.querySelector<FixtureElement>(".sub-title")!.textContent;
+    const afterDuplicate = structuredClone(published.at(-1)?.states);
+    const domOrderAfterDuplicate = [...root.querySelectorAll<FixtureElement>(".state-entries .feature-title")]
+      .map(({ textContent }) => textContent);
+
+    // Edit copy's label and mutate copy's cloned visibility via the visibility editor.
+    const copyForm = root.querySelector<FixtureElement>(".state-detail ha-form")!;
+    const copyVisRef = copyForm.data.visibility;
+    copyForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...copyForm.data, label: "Desk Copy", hide_unknown: false } },
+    }));
+    const visPanel = root.querySelector<FixtureElement>(".state-detail .visibility")!;
+    visPanel.shadowRoot!.querySelector<FixtureElement>("button")!.click();
+    await Promise.resolve();
+    const visEditor = root.querySelector<FixtureElement>(".state-detail hui-card-visibility-editor")!;
+    visEditor.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }] } },
+    }));
+    // Mutating the old reference on copy must not affect the original or saved config.
+    if (copyVisRef?.[0]) copyVisRef[0].state = "mutated";
+    const afterEditCopy = structuredClone(published.at(-1)?.states);
+
+    // Back restores focus to the copy row's edit button (index 1).
+    const editButtons = [...root.querySelectorAll<FixtureElement>('.state-entries [data-action="edit"]')];
+    for (const btn of editButtons) btn.tabIndex = 0;
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    const focusOnCopy = root.activeElement === editButtons[1];
+
+    // Keyboard reorder moves the copy from index 1 to index 2, then drag moves it to index 0.
+    const handles = [...root.querySelectorAll<FixtureElement>(".state-entries .handle")];
+    handles[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    const afterKeyMove = published.at(-1)!.states!.map(({ label }) => label);
+    root.querySelector<FixtureElement>(".states-sortable")!.dispatchEvent(new CustomEvent("item-moved", {
+      detail: { oldIndex: 2, newIndex: 0 },
+    }));
+    await Promise.resolve();
+    const afterDragMove = published.at(-1)!.states!.map(({ label }) => label);
+    const domSubtitlesAfterDrag = [...root.querySelectorAll<FixtureElement>(".state-entries .secondary")]
+      .map(({ textContent }) => textContent);
+
+    editor.remove();
+    return {
+      actionOrder, openedCopy, subTitle, afterDuplicate, domOrderAfterDuplicate,
+      afterEditCopy, focusOnCopy, afterKeyMove, afterDragMove, domSubtitlesAfterDrag,
+    };
+  });
+  assert.deepEqual(result.actionOrder, ["edit", "duplicate", "remove"]);
+  assert.equal(result.openedCopy, true);
+  assert.equal(result.subTitle, "light.desk");
+  assert.deepEqual(result.domOrderAfterDuplicate, ["light.desk", "light.desk", "sensor.progress"]);
+  assert.deepEqual(result.afterDuplicate, [
+    {
+      entity: "light.desk",
+      attribute: "brightness",
+      label: "Desk",
+      hide_unknown: true,
+      hide_unavailable: true,
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      entity: "light.desk",
+      attribute: "brightness",
+      label: "Desk",
+      hide_unknown: true,
+      hide_unavailable: true,
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    { entity: "sensor.progress", label: "Progress" },
+  ]);
+  assert.deepEqual(result.afterEditCopy, [
+    {
+      entity: "light.desk",
+      attribute: "brightness",
+      label: "Desk",
+      hide_unknown: true,
+      hide_unavailable: true,
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      entity: "light.desk",
+      attribute: "brightness",
+      label: "Desk Copy",
+      hide_unavailable: true,
+      visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }],
+    },
+    { entity: "sensor.progress", label: "Progress" },
+  ]);
+  assert.equal(result.focusOnCopy, true);
+  assert.deepEqual(result.afterKeyMove, ["Desk", "Progress", "Desk Copy"]);
+  assert.deepEqual(result.afterDragMove, ["Desk Copy", "Desk", "Progress"]);
+  assert.deepEqual(result.domSubtitlesAfterDrag, [
+    "Desk Copy · brightness · Conditional",
+    "Desk · brightness · Conditional",
+    "Progress",
+  ]);
+});
+
+test("editor duplicates incomplete state drafts without publishing until fixed and supports removing uncommitted copies", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      states: [
+        {
+          entity: "sensor.progress",
+          label: "First",
+          hide_unknown: true,
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+        { entity: "switch.desk", label: "Second" },
+      ],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+
+    // Make the first state an invalid draft (missing entity, plus false flag to verify cleanup).
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="edit"]')[0]!.click();
+    const firstForm = root.querySelector<FixtureElement>(".state-detail ha-form")!;
+    firstForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...firstForm.data, entity: "", hide_unavailable: false } },
+    }));
+    root.querySelector<FixtureElement>(".back-button")!.click();
+
+    // Duplicate the invalid draft: must NOT publish, opens detail view with hint and cloned fields.
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="duplicate"]')[0]!.click();
+    const publishesAfterDup = published.length;
+    const copyHint = root.querySelector<FixtureElement>(".state-detail .hint")!;
+    const copyForm = root.querySelector<FixtureElement>(".state-detail ha-form")!;
+    const copyDraft = structuredClone(copyForm.data);
+    const hintShown = !copyHint.hidden && /entity/.test(copyHint.textContent);
+    const rowCount = root.querySelectorAll(".state-entries .feature").length;
+
+    // Back and duplicate again, then remove that extra uncommitted copy without publishing.
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="duplicate"]')[1]!.click();
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="remove"]')[2]!.click();
+    const publishesAfterRemoveUncommitted = published.length;
+
+    // Fix the uncommitted copy at index 1: must publish immediately after original (slot 1, before Second).
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="edit"]')[1]!.click();
+    const fixForm = root.querySelector<FixtureElement>(".state-detail ha-form")!;
+    fixForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...fixForm.data, entity: "light.desk", label: "Fixed Copy" } },
+    }));
+    const afterFix = structuredClone(published.at(-1)?.states);
+
+    editor.remove();
+    return {
+      publishesAfterDup, copyDraft, hintShown, rowCount,
+      publishesAfterRemoveUncommitted, afterFix,
+    };
+  });
+  assert.equal(result.publishesAfterDup, 0);
+  assert.equal(result.hintShown, true);
+  assert.equal(result.rowCount, 3);
+  assert.deepEqual(result.copyDraft, {
+    label: "First",
+    hide_unknown: true,
+    visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+  });
+  assert.equal(result.publishesAfterRemoveUncommitted, 0);
+  assert.deepEqual(result.afterFix, [
+    {
+      entity: "sensor.progress",
+      label: "First",
+      hide_unknown: true,
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      entity: "light.desk",
+      label: "Fixed Copy",
+      hide_unknown: true,
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    { entity: "switch.desk", label: "Second" },
+  ]);
+});
+
+test("editor duplicates native controls with deep-cloned features and visibility, including absent hass entity", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "sensor.progress",
+      controls: [
+        {
+          type: "native",
+          entity: "light.desk",
+          features: [{ type: "toggle" }, { type: "light-brightness" }],
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+        {
+          type: "native",
+          entity: "button.start",
+          features: [{ type: "button" }],
+        },
+      ],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+
+    // Duplicate first native control.
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[0]!.click();
+    const openedDetail = !root.querySelector<FixtureElement>(".sub-view")!.hidden;
+    const picker = root.querySelector<FixtureElement>(".control-detail hui-card-features-editor")!;
+    const pickerFeatures = structuredClone(picker.features);
+    const afterDup = structuredClone(published.at(-1)?.controls);
+
+    // Edit copy's features via sub-element saveConfig and features-changed, plus visibility.
+    picker.dispatchEvent(new CustomEvent("features-changed", {
+      detail: { features: [{ type: "toggle" }] },
+    }));
+    const visPanel = root.querySelector<FixtureElement>(".control-detail .visibility")!;
+    visPanel.shadowRoot!.querySelector<FixtureElement>("button")!.click();
+    await Promise.resolve();
+    const visEditor = root.querySelector<FixtureElement>(".control-detail hui-card-visibility-editor")!;
+    visEditor.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }] } },
+    }));
+    const afterEditCopy = structuredClone(published.at(-1)?.controls);
+
+    // Back restores focus to copy row's edit button, and keyboard reordering works.
+    const editButtons = [...root.querySelectorAll<FixtureElement>('.entries [data-action="edit"]')];
+    for (const btn of editButtons) btn.tabIndex = 0;
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    const focusOnCopy = root.activeElement === editButtons[1];
+    const handles = [...root.querySelectorAll<FixtureElement>(".entries .handle")];
+    handles[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    const afterKeyMove = published.at(-1)!.controls!.map(({ entity }) => entity);
+
+    // Temporarily remove button.start from hass.states and duplicate the committed button.start control:
+    // unmodified committed controls must still duplicate and publish without failing feature-support checks.
+    const reducedHass = window.makeHass({ language: "en" });
+    delete reducedHass.states["button.start"];
+    editor.hass = reducedHass;
+    const countBeforeAbsent = published.length;
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[1]!.click();
+    const publishedWhenAbsent = published.length > countBeforeAbsent;
+    const hintHiddenWhenAbsent = root.querySelector<FixtureElement>(".control-detail .hint")!.hidden;
+    const entitiesAfterAbsentDup = published.at(-1)!.controls!.map(({ entity }) => entity);
+
+    editor.remove();
+    return {
+      openedDetail, pickerFeatures, afterDup, afterEditCopy, focusOnCopy, afterKeyMove,
+      publishedWhenAbsent, hintHiddenWhenAbsent, entitiesAfterAbsentDup,
+    };
+  });
+  assert.equal(result.openedDetail, true);
+  assert.deepEqual(result.pickerFeatures, [{ type: "toggle" }, { type: "light-brightness" }]);
+  assert.deepEqual(result.afterDup, [
+    {
+      type: "native",
+      entity: "light.desk",
+      features: [{ type: "toggle" }, { type: "light-brightness" }],
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      type: "native",
+      entity: "light.desk",
+      features: [{ type: "toggle" }, { type: "light-brightness" }],
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      type: "native",
+      entity: "button.start",
+      features: [{ type: "button" }],
+    },
+  ]);
+  assert.deepEqual(result.afterEditCopy, [
+    {
+      type: "native",
+      entity: "light.desk",
+      features: [{ type: "toggle" }, { type: "light-brightness" }],
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      type: "native",
+      entity: "light.desk",
+      features: [{ type: "toggle" }],
+      visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }],
+    },
+    {
+      type: "native",
+      entity: "button.start",
+      features: [{ type: "button" }],
+    },
+  ]);
+  assert.equal(result.focusOnCopy, true);
+  assert.deepEqual(result.afterKeyMove, ["light.desk", "button.start", "light.desk"]);
+  assert.equal(result.publishedWhenAbsent, true);
+  assert.equal(result.hintHiddenWhenAbsent, true);
+  assert.deepEqual(result.entitiesAfterAbsentDup, ["light.desk", "button.start", "button.start", "light.desk"]);
+});
+
+test("editor duplicates legacy controls preserving kind and deep-cloning data and visibility", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      controls: [
+        {
+          type: "action",
+          entity: "light.desk",
+          label: "Bright",
+          perform_action: "light.turn_on",
+          data: { brightness: 200, extra: { transition: 2 } },
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+        {
+          type: "toggle",
+          entity: "switch.desk",
+          label: "Power",
+          on_icon: "mdi:power-plug",
+          off_icon: "mdi:power-plug-off",
+        },
+        {
+          entity: "button.start",
+          label: "Press",
+        },
+      ],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+
+    // Duplicate legacy action control (index 0).
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[0]!.click();
+    const hasFeatureEditorForAction = Boolean(root.querySelector(".control-detail hui-card-features-editor"));
+    const actionForm = root.querySelector<FixtureElement>(".control-detail ha-form")!;
+    // Mutate nested data on copy and publish new data via value-changed.
+    const copiedData = actionForm.data.data as { brightness: number; extra: { transition: number } };
+    copiedData.extra.transition = 10;
+    actionForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...actionForm.data, label: "Dim", data: { brightness: 50, extra: { transition: 5 } } } },
+    }));
+    const afterActionDup = structuredClone(published.at(-1)?.controls);
+
+    // Return and duplicate legacy toggle control (now at index 2).
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[2]!.click();
+    const hasFeatureEditorForToggle = Boolean(root.querySelector(".control-detail hui-card-features-editor"));
+    const afterToggleDup = structuredClone(published.at(-1)?.controls);
+
+    // Return and duplicate legacy implicit-type button control (now at index 4).
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[4]!.click();
+    const afterButtonDup = structuredClone(published.at(-1)?.controls);
+
+    editor.remove();
+    return {
+      hasFeatureEditorForAction, hasFeatureEditorForToggle,
+      afterActionDup, afterToggleDup, afterButtonDup,
+    };
+  });
+  assert.equal(result.hasFeatureEditorForAction, false);
+  assert.equal(result.hasFeatureEditorForToggle, false);
+  assert.deepEqual(result.afterActionDup, [
+    {
+      type: "action",
+      entity: "light.desk",
+      label: "Bright",
+      perform_action: "light.turn_on",
+      data: { brightness: 200, extra: { transition: 2 } },
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      type: "action",
+      entity: "light.desk",
+      label: "Dim",
+      perform_action: "light.turn_on",
+      data: { brightness: 50, extra: { transition: 5 } },
+      visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+    },
+    {
+      type: "toggle",
+      entity: "switch.desk",
+      label: "Power",
+      on_icon: "mdi:power-plug",
+      off_icon: "mdi:power-plug-off",
+    },
+    {
+      entity: "button.start",
+      label: "Press",
+    },
+  ]);
+  assert.equal(result.afterToggleDup?.length, 5);
+  assert.deepEqual(result.afterToggleDup?.[2], result.afterToggleDup?.[3]);
+  assert.equal(result.afterButtonDup?.length, 6);
+  assert.deepEqual(result.afterButtonDup?.[4], { entity: "button.start", label: "Press" });
+  assert.deepEqual(result.afterButtonDup?.[5], { entity: "button.start", label: "Press" });
+});
+
+test("editor duplicates incomplete and invalid control drafts without publishing and handles removal and recovery", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      controls: [
+        { type: "native", entity: "light.desk", features: [{ type: "light-brightness" }] },
+        { type: "action", entity: "light.desk", perform_action: "light.turn_on", label: "Run" },
+      ],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+
+    // 1. Add an uncommitted native control (valid entity, no features), go back, duplicate it.
+    root.querySelector<FixtureElement>(".add-control")!.click();
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[2]!.click();
+    const emptyDupPublished = published.length;
+    const emptyDupHintHidden = root.querySelector<FixtureElement>(".control-detail .hint")!.hidden;
+    const emptyDupOpened = !root.querySelector<FixtureElement>(".sub-view")!.hidden;
+    // Remove the uncommitted empty copy: must not publish.
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="remove"]')[3]!.click();
+    const afterRemoveEmptyCopy = published.length;
+    // Remove the original uncommitted control too.
+    root.querySelectorAll<FixtureElement>('.entries [data-action="remove"]')[2]!.click();
+
+    // 2. Edit first native control into an unsupported draft (switch.desk + light-brightness), duplicate it.
+    root.querySelectorAll<FixtureElement>('.entries [data-action="edit"]')[0]!.click();
+    const firstForm = root.querySelector<FixtureElement>(".control-detail ha-form")!;
+    firstForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...firstForm.data, entity: "switch.desk" } },
+    }));
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[0]!.click();
+    const unsupportedDupPublished = published.length;
+    const unsupportedHint = root.querySelector<FixtureElement>(".control-detail .hint")!.textContent;
+    const unsupportedHintHidden = root.querySelector<FixtureElement>(".control-detail .hint")!.hidden;
+
+    // Fix the unsupported copy by switching features to toggle: must publish at slot 1 (between light.desk and action).
+    root.querySelector<FixtureElement>(".control-detail hui-card-features-editor")!.dispatchEvent(new CustomEvent("features-changed", {
+      detail: { features: [{ type: "toggle" }] },
+    }));
+    const afterFixUnsupported = structuredClone(published.at(-1)?.controls);
+
+    // 3. Edit legacy action control (now index 2) into invalid perform_action, duplicate it, then remove uncommitted copy.
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="edit"]')[2]!.click();
+    const actionForm = root.querySelector<FixtureElement>(".control-detail ha-form")!;
+    actionForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...actionForm.data, perform_action: "invalid" } },
+    }));
+    const countBeforeActionDup = published.length;
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[2]!.click();
+    const invalidActionDupPublished = published.length - countBeforeActionDup;
+    const invalidActionHint = root.querySelector<FixtureElement>(".control-detail .hint")!.textContent;
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelectorAll<FixtureElement>('.entries [data-action="remove"]')[3]!.click();
+    const invalidActionRemovePublished = published.length - countBeforeActionDup;
+
+    // 4. Draft valid on duplication when source was uncommitted (e.g. hass entity appeared after failed draft edit).
+    const missingHass = window.makeHass({ language: "en" });
+    delete missingHass.states["switch.desk"];
+    editor.hass = missingHass;
+    root.querySelector<FixtureElement>(".add-control")!.click();
+    const newForm = root.querySelector<FixtureElement>(".control-detail ha-form")!;
+    newForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...newForm.data, entity: "switch.desk" } },
+    }));
+    root.querySelector<FixtureElement>(".control-detail hui-card-features-editor")!.dispatchEvent(new CustomEvent("features-changed", {
+      detail: { features: [{ type: "toggle" }] },
+    }));
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    const countBeforeRecoveredDup = published.length;
+    // Restore hass.states["switch.desk"] and duplicate the uncommitted valid draft.
+    editor.hass = window.makeHass({ language: "en" });
+    root.querySelectorAll<FixtureElement>('.entries [data-action="duplicate"]')[3]!.click();
+    const recoveredDupPublished = published.length - countBeforeRecoveredDup;
+    const recoveredLastControl = structuredClone(published.at(-1)?.controls?.at(-1));
+
+    editor.remove();
+    return {
+      emptyDupPublished, emptyDupHintHidden, emptyDupOpened, afterRemoveEmptyCopy,
+      unsupportedDupPublished, unsupportedHint, unsupportedHintHidden, afterFixUnsupported,
+      invalidActionDupPublished, invalidActionHint, invalidActionRemovePublished,
+      recoveredDupPublished, recoveredLastControl,
+    };
+  });
+  assert.equal(result.emptyDupPublished, 0);
+  assert.equal(result.emptyDupHintHidden, true);
+  assert.equal(result.emptyDupOpened, true);
+  assert.equal(result.afterRemoveEmptyCopy, 0);
+  assert.equal(result.unsupportedDupPublished, 0);
+  assert.equal(result.unsupportedHintHidden, false);
+  assert.match(result.unsupportedHint, /light-brightness/);
+  assert.deepEqual(result.afterFixUnsupported, [
+    { type: "native", entity: "light.desk", features: [{ type: "light-brightness" }] },
+    { type: "native", entity: "switch.desk", features: [{ type: "toggle" }] },
+    { type: "action", entity: "light.desk", perform_action: "light.turn_on", label: "Run" },
+  ]);
+  assert.equal(result.invalidActionDupPublished, 0);
+  assert.match(result.invalidActionHint, /domain\.action/);
+  assert.equal(result.invalidActionRemovePublished, 0);
+  assert.equal(result.recoveredDupPublished, 1);
+  assert.deepEqual(result.recoveredLastControl, {
+    type: "native",
+    entity: "switch.desk",
+    features: [{ type: "toggle" }],
+  });
+});
+
+test("editor localizes duplicate button labels in EN and dynamically in pt-BR for states and controls", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      states: [{ entity: "sensor.progress" }],
+      controls: [{ type: "native", entity: "switch.desk", features: [{ type: "toggle" }] }],
+    });
+    const root = editor.shadowRoot;
+    const readLabels = () => ({
+      state: root.querySelector<FixtureElement>('.state-entries [data-action="duplicate"]')!.label,
+      control: root.querySelector<FixtureElement>('.entries [data-action="duplicate"]')!.label,
+    });
+    const en = readLabels();
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const pt = readLabels();
+    editor.remove();
+    return { en, pt };
+  });
+  assert.deepEqual(result, {
+    en: { state: "Duplicate state", control: "Duplicate control" },
+    pt: { state: "Duplicar estado", control: "Duplicar controle" },
+  });
+});
