@@ -58,9 +58,14 @@ native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
   `states` option is omitted.
 - Hidden controls are removed from the Tile layout and the card recalculates its
   grid height automatically.
-- Dashboard edit preview ignores each entry's `visibility` conditions and
-  `hide_unknown` / `hide_unavailable` filters. The card-level `hide_state`
-  option still takes precedence over all state entries.
+- Dashboard edit preview shows all configured states and controls by default
+  so you can inspect and configure them. In the visual editor, each currently
+  hidden state or control row displays a **Hidden now** badge, and a temporary
+  **Preview live conditions** toggle appears whenever the card has `visibility`
+  conditions or `hide_unknown` / `hide_unavailable` filters so you can preview
+  live filtering without changing YAML. The preview stays non-interactive while
+  editing, and the card-level `hide_state` option still takes precedence over
+  all state entries.
 - If Home Assistant's native condition evaluator is unavailable, the card
   hides states and controls whose visibility it cannot determine. See the
   [fallback limits](compatibility.md#known-limits).

@@ -36,9 +36,11 @@ editor checks feature compatibility against the new entity:
 ## Conditional or filtered state or control stays visible while editing
 
 Dashboard edit preview (`preview = true`) keeps conditional states and controls
-(including states hidden by `hide_unknown` or `hide_unavailable`) visible so
-you can inspect and configure them. Exit edit mode to observe live filtering
-and `visibility` evaluation.
+(including states hidden by `hide_unknown` or `hide_unavailable`) visible by
+default so you can inspect and configure them. Turn on **Preview live
+conditions** in the visual editor to test live `visibility` and state filtering
+in the preview without changing YAML (the toggle resets automatically when the
+editor closes), or exit edit mode to observe live behavior on the dashboard.
 
 ## Reporting issues safely
 

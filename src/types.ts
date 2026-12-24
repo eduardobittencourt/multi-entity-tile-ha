@@ -208,12 +208,18 @@ export interface ConditionalElement extends HTMLElement {
   setupConditionalListeners(): void;
   _conditionsVisible(): boolean;
 }
+export interface RowVisibilityObserver {
+  key: string;
+  element: VisibilityObserver;
+  dependencies: VisibilityDependencies;
+}
 interface EditorRow {
   row: HAElement;
   detail: HAElement;
   form: HAElement;
   visibilityEditor?: HAElement;
   loadingVisibility?: boolean;
+  visibilityObserver?: RowVisibilityObserver;
 }
 export interface StateEntry extends EditorRow {
   scope: "state";

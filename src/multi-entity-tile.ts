@@ -5,9 +5,10 @@ import type {
 import { validateConfig, sameConfig, featurePosition, isStateValueHidden } from "./config.ts";
 import { MultiEntityTileEditor } from "./editor/editor.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
+import { isLiveConditionPreview, subscribeLiveConditionPreview } from "./runtime/preview-conditions.ts";
 import { inlineColumns, registerTileRenderer } from "./runtime/tile-renderer.ts";
 import { tag, rendererTag, visibilityTag, editorTag } from "./tags.ts";
-import { collectVisibilityMeta, visibilityEntitiesChanged } from "./visibility/dependencies.ts";
+import { collectVisibilityMeta, commonHassChanged, visibilityEntitiesChanged } from "./visibility/dependencies.ts";
 import { registerVisibilityObserver } from "./visibility/observer.ts";
 
 let nativeTile: Promise<NativeTileConstructor> | undefined;
@@ -29,16 +30,12 @@ function loadNativeTile() {
   return nativeTile;
 }
 
-const commonHassKeys = [
-  "locale", "language", "localize", "entities", "devices", "areas", "floors", "services", "config", "user",
-  "connected", "themes", "connection",
-];
-
 class MultiEntityTile extends HTMLElement {
   #config!: CardConfig;
   #hass: HomeAssistant | undefined;
   #tile: TileRenderer | undefined;
   #preview = false;
+  #unsubscribePreview: (() => void) | undefined;
   #layout: unknown;
   #entityIds: string[] = [];
   #valueFilterEntityIds: string[] = [];
@@ -143,9 +140,33 @@ class MultiEntityTile extends HTMLElement {
     this.#valueFilterEntityIds = [...ids];
   }
 
+  connectedCallback() {
+    this.#syncPreviewSubscription();
+    if (this.#preview && this.#config) this.#refreshVisibility();
+  }
+
+  disconnectedCallback() {
+    this.#syncPreviewSubscription();
+  }
+
+  get #showAllInPreview() {
+    return this.#preview && !isLiveConditionPreview(this.#config);
+  }
+
+  #syncPreviewSubscription() {
+    if (this.#preview && this.isConnected) {
+      this.#unsubscribePreview ??= subscribeLiveConditionPreview(() => {
+        if (this.#config) this.#refreshVisibility();
+      });
+    } else if (this.#unsubscribePreview) {
+      this.#unsubscribePreview();
+      this.#unsubscribePreview = undefined;
+    }
+  }
+
   #effectiveConfig() {
     const config = this.#config;
-    if (!config || this.#preview || !this.#visibilityMask.includes("0")) return config;
+    if (!config || this.#showAllInPreview || !this.#visibilityMask.includes("0")) return config;
     const offset = config.controls?.length ?? 0;
     return {
       ...config,
@@ -158,7 +179,7 @@ class MultiEntityTile extends HTMLElement {
     const controlCount = this.#config?.controls?.length ?? 0;
     const states = this.#config?.hide_state ? undefined : this.#config?.states;
     return this.#visibilityByIndex.map((visible, index) => {
-      if (this.#preview) return "1";
+      if (this.#showAllInPreview) return "1";
       if (visible === false) return "0";
       if (index >= controlCount && states) {
         const state = states[index - controlCount];
@@ -255,8 +276,9 @@ class MultiEntityTile extends HTMLElement {
     const next = Boolean(preview);
     if (next === this.#preview) return;
     this.#preview = next;
+    this.#syncPreviewSubscription();
     if (this.#tile) this.#tile.inert = this.#preview;
-    this.#refreshVisibility();
+    if (this.#config) this.#refreshVisibility();
   }
 
   get preview() {
@@ -266,10 +288,9 @@ class MultiEntityTile extends HTMLElement {
   set hass(hass: HomeAssistant | undefined) {
     const previous = this.#hass;
     this.#hass = hass;
-    const commonChanged = !previous || !hass ||
-      commonHassKeys.some((key) => hass[key] !== previous[key]);
+    const commonChanged = !previous || !hass || commonHassChanged(previous, hass);
     const tile = this.#tile;
-    const checkValueFilters = !this.#preview && this.#valueFilterEntityIds.length > 0 &&
+    const checkValueFilters = !this.#showAllInPreview && this.#valueFilterEntityIds.length > 0 &&
       (commonChanged || this.#valueFilterEntityIds.some((id) => hass.states[id] !== previous.states[id]));
     try {
       for (const { element, dependencies } of this.#observers) {
