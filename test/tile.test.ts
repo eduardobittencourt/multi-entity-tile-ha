@@ -68,11 +68,11 @@ test("editor templates are created on first use and shared across editors", asyn
           controls: [{ type: "toggle", entity: "switch.desk" }] });
         return count();
       };
-      return [before, await openEditor(), await openEditor()];
+      return { before, first: await openEditor(), second: await openEditor() };
     });
-    assert.equal(result[0], 0);
-    assert.ok(result[1] > 0);
-    assert.equal(result[2], result[1]);
+    assert.equal(result.before, 0);
+    assert.ok(result.first > 0);
+    assert.equal(result.second, result.first);
   } finally {
     await isolated.close();
   }
@@ -243,8 +243,8 @@ test("the controls panel opens one detail view and returns to the reorderable li
       detail: { subElementConfig: { index: 0, elementConfig: picker.features[0] } },
     }));
     nativeEditor!.saveConfig({ ...nativeEditor!.config, action_name: "Start" });
-    const savedControl = configs.at(-1)!.controls![0];
-    if (savedControl.type !== "native") throw new Error("Expected a native control");
+    const savedControl = configs.at(-1)?.controls?.[0];
+    if (savedControl?.type !== "native") throw new Error("Expected a native control");
     const savedFeature = savedControl.features[0];
     root.querySelector<FixtureElement>(".back-button")!.click();
     const listShown = panel.expanded && !root.querySelector<FixtureElement>(".main-view")!.hidden &&
@@ -316,7 +316,8 @@ test("the position picker round-trips to the native layout and remembers inline 
     change(content, { ...contentValue, content_layout: "vertical" });
     const vertical = layout();
     const verticalPosition = picker.data.features_position;
-    const inlineDisabled = picker.schema[0].selector.select.options[1].disabled;
+    const field = window.requireFixture(picker.schema[0], "feature position field");
+    const inlineDisabled = window.requireFixture(field.selector.select.options[1], "inline option").disabled;
     change(picker, { features_position: "bottom" });
     const countWhileVertical = published.length;
     change(content, { ...content.data, content_layout: "horizontal" });
@@ -411,12 +412,36 @@ test("native adapter preserves icon actions, state sources and distinct feature 
   assert.equal(result.native.entity, "light.desk");
   assert.deepEqual(result.native.icon_tap_action, { action: "toggle" });
   assert.deepEqual(result.native.tap_action, { action: "more-info", entity: "button.start" });
-  assert.equal(result.native.features![0].entity, "button.start");
-  assert.deepEqual(result.native.features![0].feature, { type: "button" });
+  const first = result.native.features?.[0];
+  assert.ok(first);
+  assert.equal(first.entity, "button.start");
+  assert.deepEqual(first.feature, { type: "button" });
   assert.deepEqual(result.displays, ["40", "off"]);
   assert.equal(result.unrelatedWrites, 0);
   assert.equal(result.relevantWrites, 1);
   assert.equal(result.sameRenderer, true);
+});
+
+test("alternate state displays keep their entity bindings when a state disappears and returns", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const hass = window.makeHass();
+    card.setConfig({ entity: "light.desk", states: [{ entity: "sensor.progress" }, { entity: "switch.desk" }] });
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const renderer = window.requireFixture(card.shadowRoot.querySelector("multi-entity-tile-renderer"), "renderer");
+    const displays = Array.from(renderer.renderRoot.querySelectorAll("state-display"));
+    const snapshot = () => displays.map((display) => display.stateObj?.entity_id ?? null);
+    const initial = snapshot();
+    const states = { ...hass.states };
+    delete states["sensor.progress"];
+    card.hass = { ...hass, states };
+    const missing = snapshot();
+    card.hass = hass;
+    return { initial, missing, restored: snapshot() };
+  });
+  const both = ["sensor.progress", "switch.desk"];
+  assert.deepEqual(result, { initial: both, missing: [null, "switch.desk"], restored: both });
 });
 
 test("the adapter distinguishes default, native, empty and hidden state sources", async () => {
@@ -477,6 +502,15 @@ test("feature wrapper applies props before configuration and retains a legacy ic
   assert.deepEqual(result, { applied: true, sameIcon: true });
 });
 
+function assertMessages(messages: (string | undefined)[], patterns: RegExp[]) {
+  assert.equal(messages.length, patterns.length);
+  patterns.forEach((pattern, index) => {
+    const message = messages[index];
+    assert.ok(message, `Expected a validation error for case ${index}`);
+    assert.match(message, pattern);
+  });
+}
+
 test("reports malformed identifiers and feature lists as configuration errors", async () => {
   const messages = await page.evaluate(() => {
     const card = document.createElement("multi-entity-tile") as FixtureElement;
@@ -496,10 +530,7 @@ test("reports malformed identifiers and feature lists as configuration errors", 
       }
     });
   });
-  assert.match(messages[0]!, /configuration/);
-  assert.match(messages[1]!, /entity/);
-  assert.match(messages[2]!, /features/);
-  assert.match(messages[3]!, /visibility/);
+  assertMessages(messages, [/configuration/, /entity/, /features/, /visibility/]);
 });
 
 test("saved card types and runtime validation both reject incomplete entries", async () => {
@@ -527,11 +558,7 @@ test("saved card types and runtime validation both reject incomplete entries", a
       return "";
     });
   });
-  assert.match(messages[0], /states/);
-  assert.match(messages[1], /native feature/);
-  assert.match(messages[2], /native feature/);
-  assert.match(messages[3], /domain\.action/);
-  assert.match(messages[4], /Invalid control type/);
+  assertMessages(messages, [/states/, /native feature/, /native feature/, /domain\.action/, /Invalid control type/]);
 });
 
 test("legacy controls dispatch the correct services and more-info target alongside native features", async () => {
@@ -560,7 +587,8 @@ test("legacy controls dispatch the correct services and more-info target alongsi
     const renderer = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
     const wrappers = renderer.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature");
     for (const wrapper of wrappers) wrapper.shadowRoot.querySelector("ha-control-button")?.click();
-    const native = wrappers[2].shadowRoot.querySelector("hui-card-feature")!;
+    const wrapper = window.requireFixture(wrappers[2], "native feature wrapper");
+    const native = window.requireFixture(wrapper.shadowRoot.querySelector("hui-card-feature"), "native feature");
     return { calls, targets, native: native.context.entity_id };
   });
   assert.deepEqual(result, {
@@ -572,6 +600,29 @@ test("legacy controls dispatch the correct services and more-info target alongsi
     ],
     targets: ["sensor.progress"],
     native: "light.desk",
+  });
+});
+
+test("the legacy toggle editor filters incomplete service domains and refreshes the selector", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    const hass = window.makeHass();
+    editor.hass = hass;
+    editor.setConfig({ entity: "light.desk", controls: [{ type: "toggle", entity: "switch.desk" }] });
+    const edit = editor.shadowRoot.querySelector<HTMLElement>('.entries [data-action="edit"]');
+    window.requireFixture(edit, "toggle editor button").click();
+    const field = editor.shadowRoot.querySelector<FixtureElement>(".control-detail ha-form");
+    const selector = () => window.requireFixture(field?.schema[0], "toggle entity field").selector;
+    const initial = selector();
+    editor.hass = { ...hass, services: { switch: { turn_on: {}, turn_off: {} }, fan: { turn_on: {} }, light: {} } };
+    const filtered = selector();
+    editor.hass = { ...hass, services: { fan: { turn_on: {}, turn_off: {} } } };
+    return { initial, filtered, refreshed: selector() };
+  });
+  assert.deepEqual(result, {
+    initial: { entity: {} },
+    filtered: { entity: { filter: [{ domain: ["lock", "switch"] }] } },
+    refreshed: { entity: { filter: [{ domain: ["lock", "fan"] }] } },
   });
 });
 
@@ -733,19 +784,19 @@ test("hidden control updates skip the Tile until preview or visibility restores 
 
 test("native observers evaluate only their dependencies and batch pending listener changes", async () => {
   const result = await page.evaluate(async () => {
-    const evaluations = [0, 0, 0];
+    const evaluations: [number, number, number] = [0, 0, 0];
     let scheduled = false;
     const native = window.installNativeVisibility(([condition], hass, context) => {
       if (context) {
         evaluations[0]++;
-        return hass.states[context].state === "on";
+        return window.requireFixture(hass.states[context], context).state === "on";
       }
       if (condition.condition === "location") {
         evaluations[1]++;
         return scheduled;
       }
       evaluations[2]++;
-      return hass.states["sensor.progress"].state === "50";
+      return window.requireFixture(hass.states["sensor.progress"], "sensor.progress").state === "50";
     });
     const card = document.createElement("multi-entity-tile") as FixtureElement;
     const current = { type: "toggle", entity: "switch.desk", visibility: [{ condition: "state", state: "on" }] };
@@ -879,11 +930,12 @@ test("a pending legacy action keeps its button disabled across visibility change
       card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!.shadowRoot!.querySelectorAll<FixtureElement>("multi-entity-tile-feature"),
       (wrapper) => wrapper.shadowRoot!.querySelector<FixtureElement>("ha-control-button")!,
     ).filter(Boolean);
-    const [originalButton] = mountedButtons();
+    const originalButton = window.requireFixture(mountedButtons()[0], "original button");
     originalButton.click();
     const immediatelyDisabled = originalButton.disabled;
     card.hass = { ...hass, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state: "on" } } };
     const [replacement, otherButton] = mountedButtons();
+    if (!replacement || !otherButton) throw new Error("Expected both buttons after the visibility change");
     const disabledDuringCall = [replacement.disabled, otherButton.disabled];
     replacement.click();
     rejectCall!(new Error("Service failed"));
@@ -1026,7 +1078,7 @@ test("fallback hides controls with malformed conditions or missing inputs, even 
       })),
     });
     const hass = window.makeHass();
-    hass.states["sensor.progress"].state = "1";
+    window.requireFixture(hass.states["sensor.progress"], "sensor.progress").state = "1";
     hass.states["sensor.offline"] = { entity_id: "sensor.offline", state: "unavailable" };
     card.hass = hass;
     document.body.append(card);
@@ -1086,7 +1138,7 @@ test("numeric visibility distinguishes quoted decimals from entity thresholds", 
 test("native Lovelace comparisons track referenced states without changing the current entity", async () => {
   const result = await page.evaluate(async () => {
     window.installNativeVisibility(([root], hass, context) => {
-      const rule = [root.conditions ?? root].flat()[0];
+      const rule = window.requireFixture([root.conditions ?? root].flat()[0], "comparison rule");
       const id = String(rule.entity ?? context);
       const values = [rule.state ?? rule.state_not].flat();
       const matches = values.some((value) => value && hass.states[value]?.state === hass.states[id]?.state);
@@ -1151,7 +1203,7 @@ test("fallback treats entity-shaped state comparisons as literals", async () => 
 test("native location targets react to zone removal, restoration and active zone changes", async () => {
   const result = await page.evaluate(async () => {
     window.installNativeVisibility(([root], hass) => {
-      const rule = [root.conditions ?? root].flat()[0];
+      const rule = window.requireFixture([root.conditions ?? root].flat()[0], "location rule");
       if (!rule.target) return false;
       // All selectors in this fixture resolve to zone.office. Another zone can become active first.
       return !!hass.states["zone.office"] && (rule.match_mode !== "active_zone" ||
@@ -1251,12 +1303,12 @@ test("native visibility shares listeners by context and reconnects after detachm
   const result = await page.evaluate(async () => {
     let enabled = true;
     const native = window.installNativeVisibility(([condition], hass, entity) =>
-      enabled && !!entity && hass.states[entity].state === condition.state);
+      enabled && !!entity && window.requireFixture(hass.states[entity], entity).state === condition.state);
     const card = document.createElement("multi-entity-tile") as FixtureElement;
     const control = (entity: string) => ({ type: "toggle", entity, visibility: [{ condition: "state", state: "on" }] });
     card.setConfig({ entity: "sensor.progress", controls: [control("switch.desk"), control("switch.desk"), control("light.desk")] });
     const hass = window.makeHass();
-    hass.states["switch.desk"].state = "on";
+    window.requireFixture(hass.states["switch.desk"], "switch.desk").state = "on";
     card.hass = hass;
     document.body.append(card);
     await customElements.whenDefined("multi-entity-tile-renderer");
@@ -1368,16 +1420,17 @@ test("editor and validation default to English and localize dynamically for pt-B
     const enRemove = root.querySelector<FixtureElement>('[data-action="remove"]')!.label;
     const form = root.querySelector<FixtureElement>(".content")!;
     const enEntityLabel = form.computeLabel({ name: "entity" });
-    const enContent = form.schema[1].title;
+    const enContent = window.requireFixture(form.schema[1], "English content section").title;
 
     editor.hass = window.makeHass({ language: "pt-BR" });
     const ptHeading = root.querySelector<FixtureElement>(".controls-heading")!.textContent;
     const ptAdd = root.querySelector<FixtureElement>(".add-control-label")!.textContent;
     const ptVis = root.querySelector<FixtureElement>(".visibility-summary")!.textContent;
     const ptRemove = root.querySelector<FixtureElement>('[data-action="remove"]')!.label;
-    const ptPositions = root.querySelector<FixtureElement>(".features-form")!.schema[0].selector.select.options.map(({ label }) => label);
+    const positions = window.requireFixture(root.querySelector<FixtureElement>(".features-form")?.schema[0], "position field");
+    const ptPositions = positions.selector.select.options.map(({ label }) => label);
     const ptEntityLabel = form.computeLabel({ name: "entity" });
-    const ptContent = form.schema[1].title;
+    const ptContent = window.requireFixture(form.schema[1], "Portuguese content section").title;
 
     const card = document.createElement("multi-entity-tile") as FixtureElement;
     card.hass = window.makeHass({ language: "pt-BR" });
@@ -1437,31 +1490,34 @@ test("sun and zone visibility conditions forward relevant hass updates while ign
     await customElements.whenDefined("multi-entity-tile-renderer");
 
     const observers = [...card.shadowRoot!.querySelectorAll<FixtureElement>("multi-entity-tile-visibility")];
-    const counts = [0, 0];
-    observers.forEach((observer, index) => {
+    const counters = observers.map((observer) => {
+      let writes = 0;
       const proto = Object.getPrototypeOf(observer);
-      const desc = Object.getOwnPropertyDescriptor(proto, "hass");
+      const { get, set } = window.requireFixture(Object.getOwnPropertyDescriptor(proto, "hass"), "hass descriptor");
+      if (!get || !set) throw new Error("Expected hass accessors");
       Object.defineProperty(observer, "hass", {
-        get() { return desc!.get!.call(this); },
-        set(value) { counts[index]++; desc!.set!.call(this, value); },
+        get,
+        set(value) { writes++; set.call(this, value); },
       });
+      return () => writes;
     });
+    const counts = () => counters.map((read) => read());
 
     card.hass = { ...hass, states: { ...hass.states, "sensor.unrelated": { entity_id: "sensor.unrelated", state: "1" } } };
-    const afterUnrelated = [...counts];
+    const afterUnrelated = counts();
 
     const hassAfterSun = {
       ...hass,
       states: { ...hass.states, "sun.sun": { entity_id: "sun.sun", state: "below_horizon" } },
     };
     card.hass = hassAfterSun;
-    const afterSun = [...counts];
+    const afterSun = counts();
 
     card.hass = {
       ...hassAfterSun,
       states: { ...hassAfterSun.states, "zone.home": { entity_id: "zone.home", state: "2" } },
     };
-    const afterZone = [...counts];
+    const afterZone = counts();
 
     card.remove();
     return { observerCount: observers.length, afterUnrelated, afterSun, afterZone };
@@ -1487,7 +1543,7 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
     const sectionOrder = [...root.querySelectorAll<FixtureElement>(".main-view > .content, .main-view > .states-panel, .main-view > .interactions, .main-view > .controls-panel")]
       .map((node) => node.className);
     const interactionsForm = root.querySelector<FixtureElement>(".interactions")!;
-    const interactions = interactionsForm.schema[0];
+    const interactions = window.requireFixture(interactionsForm.schema[0], "interactions section");
     const tapField = interactions.schema.find(({ name }) => name === "tap_action");
     const iconTapField = interactions.schema.find(({ name }) => name === "icon_tap_action");
     const optionalActions = interactions.schema.find(({ type }) => type === "optional_actions");
@@ -1512,8 +1568,9 @@ test("editor exposes Interactions panel and card preserves more_info_entity on e
     const nativeConfig = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!._config;
 
     editor.setConfig({ entity: "sensor.progress", icon_entity: "sensor.progress" });
-    const sensorIconTap = interactionsForm.schema[0]
-      .schema.find(({ name }) => name === "icon_tap_action")!.selector.ui_action.default_action;
+    const sensorIconTap = window.requireFixture(
+      interactionsForm.schema[0]?.schema.find(({ name }) => name === "icon_tap_action"), "sensor icon action",
+    ).selector.ui_action.default_action;
 
     return {
       sectionOrder,
@@ -1756,11 +1813,12 @@ test("editor delegates standard labels and helpers to hass.localize with fallbac
     const form = root.querySelector<FixtureElement>(".content")!;
     const interactionsForm = root.querySelector<FixtureElement>(".interactions")!;
     root.querySelector<FixtureElement>('.entries [data-action="edit"]')!.click();
+    const content = window.requireFixture(form.schema[1], "content section");
+    const layout = window.requireFixture(content.schema.find(({ name }) => name === "content_layout"), "content layout");
     return {
-      contentTitle: form.schema[1].title,
-      interactionsTitle: interactionsForm.schema[0].title,
-      horizontalLabel: form.schema[1].schema.find(({ name }) => name === "content_layout")!
-        .selector.select.options[0].label,
+      contentTitle: content.title,
+      interactionsTitle: window.requireFixture(interactionsForm.schema[0], "interactions section").title,
+      horizontalLabel: window.requireFixture(layout.selector.select.options[0], "horizontal layout").label,
       iconLabel: form.computeLabel({ name: "icon" }),
       colorLabel: form.computeLabel({ name: "color" }),
       tapLabel: interactionsForm.computeLabel({ name: "tap_action" }),

@@ -1,7 +1,26 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { featurePosition, sameConfig } from "../src/config.ts";
+import { featurePosition, sameConfig, validateControl } from "../src/config.ts";
+import { localizedFieldHelper, localizedFieldLabel } from "../src/localization.ts";
 import { collectVisibilityMeta } from "../src/visibility/dependencies.ts";
+
+test("legacy buttons accept only supported domains, including when the button type is implicit", () => {
+  for (const domain of ["button", "input_button", "scene", "script"]) {
+    assert.doesNotThrow(() => validateControl({ entity: `${domain}.start` }));
+  }
+  for (const domain of ["constructor", "__proto__", "switch"]) {
+    assert.throws(() => validateControl({ entity: `${domain}.start` }), /Use a button/);
+  }
+});
+
+test("unknown and inherited names do not resolve to editor labels or helpers", () => {
+  const hass = { states: {}, formatEntityName: () => "", localize: () => "Unexpected translation" };
+  for (const name of ["unknown_field", "toString", "constructor", "__proto__"]) {
+    assert.equal(localizedFieldLabel(name, hass), undefined);
+    assert.equal(localizedFieldHelper(name, hass), undefined);
+  }
+  assert.equal(localizedFieldLabel("content", hass, "pt-BR"), "Conteúdo");
+});
 
 test("configuration comparison ignores missing optional values but preserves list order and length", () => {
   const first = { entity: "button.start", visibility: [{ condition: "state", state: "on" }] };

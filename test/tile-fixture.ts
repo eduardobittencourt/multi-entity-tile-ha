@@ -8,6 +8,12 @@ const featureTypes: Record<string, string[]> = {
   "lock.desk": ["lock-commands"],
 };
 
+// Playwright serializes page callbacks without their Node imports.
+window.requireFixture = (value, description) => {
+  if (value == null) throw new Error(`Missing fixture: ${description}`);
+  return value;
+};
+
 window.makeHass = ({ language = "en" } = {}) => ({
   language,
   locale: { language },
@@ -17,6 +23,10 @@ window.makeHass = ({ language = "en" } = {}) => ({
   formatEntityName: ({ entity_id }: StateObject) => entity_id,
   localize: (key: string) => key,
 });
+
+function assertConditions(list: VisibilityCondition[]): asserts list is [VisibilityCondition, ...VisibilityCondition[]] {
+  if (!list[0]) throw new Error("Expected a non-empty visibility group");
+}
 
 // Opt in before configuring the first conditional control. Other tests exercise the fallback.
 window.installNativeVisibility = (evaluate) => {
@@ -40,7 +50,9 @@ window.installNativeVisibility = (evaluate) => {
     }
 
     _conditionsVisible() {
-      return !this._config || !this.hass || evaluate(this._config.visibility, this.hass, this._conditionContext?.entity_id);
+      if (!this._config || !this.hass) return true;
+      assertConditions(this._config.visibility);
+      return evaluate(this._config.visibility, this.hass, this._conditionContext?.entity_id);
     }
   }
   customElements.define("hui-card", class extends ConditionalMixin {});

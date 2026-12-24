@@ -172,7 +172,7 @@ export function localizeHa(hass: HomeAssistant | undefined, keys: string | strin
   return fallback;
 }
 
-export const layoutLabels: Record<string, Record<Language, string>> = {
+export const layoutLabels = {
   content: { en: "Content", "pt-BR": "Conteúdo" },
   interactions: { en: "Interactions", "pt-BR": "Interações" },
   content_layout: { en: "Content layout", "pt-BR": "Layout do conteúdo" },
@@ -181,7 +181,7 @@ export const layoutLabels: Record<string, Record<Language, string>> = {
     en: "Always displayed at the bottom when vertical layout is enabled",
     "pt-BR": "Sempre exibida na parte inferior quando o layout vertical está ativado",
   },
-};
+} satisfies Record<string, Record<Language, string>>;
 
 const haFieldKeys: Record<string, string | string[]> = {
   control_entity: "ui.panel.lovelace.editor.card.generic.entity",
@@ -202,7 +202,7 @@ const haFieldKeys: Record<string, string | string[]> = {
   icon_double_tap_action: "ui.panel.lovelace.editor.card.tile.icon_double_tap_action",
 };
 
-export const haHelperKeys: Record<string, string> = {
+const haHelperKeys = {
   color: "ui.panel.lovelace.editor.card.tile.color_helper",
   tap_action: "ui.panel.lovelace.editor.card.tile.tap_action_description",
   hold_action: "ui.panel.lovelace.editor.card.tile.hold_action_description",
@@ -212,11 +212,20 @@ export const haHelperKeys: Record<string, string> = {
   icon_double_tap_action: "ui.panel.lovelace.editor.card.tile.icon_double_tap_action_description",
 };
 
+function ownValue<T>(table: Record<string, T>, name: string): T | undefined {
+  return Object.hasOwn(table, name) ? table[name] : undefined;
+}
+
+export function localizedFieldHelper(name: string, hass: HomeAssistant | undefined) {
+  const key = ownValue(haHelperKeys, name);
+  return key && localizeHa(hass, key, undefined);
+}
+
 export function localizedFieldLabel(name: string, hass: HomeAssistant | undefined, lang = resolveLanguage(hass)) {
   const { fields } = getStrings(lang);
-  const fallback = Object.hasOwn(fields, name) ? fields[name as keyof typeof fields] : layoutLabels[name]?.[lang];
-  if (Object.hasOwn(haFieldKeys, name)) return localizeHa(hass, haFieldKeys[name], fallback);
-  return fallback;
+  const fallback = ownValue(fields, name) ?? ownValue(layoutLabels, name)?.[lang];
+  const keys = ownValue(haFieldKeys, name);
+  return keys ? localizeHa(hass, keys, fallback) : fallback;
 }
 
 export function localizedVisibilityLabel(count: number, hass: HomeAssistant | undefined, lang = resolveLanguage(hass)) {

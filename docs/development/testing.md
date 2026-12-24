@@ -32,7 +32,8 @@ npm run benchmark
   alongside source changes.
 - `npm run lint` runs Oxlint on `src/`, `scripts/` and `test/`. Correctness
   violations, explicit `any` types and import cycles fail the check.
-- `npm run check` runs lint, checks all TypeScript with `strict: true`, verifies the
+- `npm run check` runs lint, checks all TypeScript with `strict` and
+  `noUncheckedIndexedAccess` enabled, verifies the
   distribution's JavaScript syntax, and compares it with a fresh build. It fails
   if the working-tree artifact is stale; run `npm run build` to regenerate it.
   It does not inspect the Git index or commit: stage the regenerated bundle
@@ -87,6 +88,9 @@ result. Live dashboard latency requires a separate check.
 
 ## Testing guidelines
 
+- Handle potentially missing array elements and dictionary entries in the
+  card, tests, and tools. Use tuples for fixed positions and check for
+  required fixture values before using them in a browser test.
 - Automated tests must stay deterministic and self-contained using synthetic
   fixtures — CI must never connect to a live Home Assistant instance.
 - Cover configuration validation, editor draft preservation, adapter layout,

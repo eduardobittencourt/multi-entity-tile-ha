@@ -24,16 +24,20 @@ test("release verification accepts checks issued by the intended apps and main-p
 
 test("release verification rejects missing, pending, failed and skipped checks", () => {
   assert.throws(() => verifyReleaseChecks([], workflows(), sha), /HACS/);
-  for (const [status, conclusion] of [["in_progress", null], ["completed", "failure"], ["completed", "skipped"]]) {
+  const runs = passing();
+  const original = runs.find((run) => run.name === "Tests");
+  assert.ok(original);
+  for (const [status, conclusion] of [["in_progress", null], ["completed", "failure"], ["completed", "skipped"]] as const) {
     assert.throws(() => verifyReleaseChecks([
-      ...passing(), { ...passing()[1], id: 100, status: status!, conclusion },
+      ...runs, { ...original, id: 100, status, conclusion },
     ], workflows(), sha), /Tests/);
   }
 });
 
 test("release verification ignores spoofed names and rejects evidence from another commit or workflow", () => {
   const runs = passing();
-  const original = runs[1];
+  const original = runs.find((run) => run.name === "Tests");
+  assert.ok(original);
   const invalid = [
     { ...original, app: { id: 99999 } }, { ...original, app: undefined },
     { ...original, head_sha: "b".repeat(40) }, { ...original, check_suite: { id: 999 } },
@@ -47,7 +51,9 @@ test("release verification ignores spoofed names and rejects evidence from anoth
 });
 
 test("release verification ignores scheduled check results but rejects a newer failed intended run", () => {
-  const scheduled = { ...workflows()[0], id: 100, event: "schedule", check_suite_id: 100, conclusion: "cancelled" };
+  const validate = workflows().find((run) => run.path === ".github/workflows/validate.yml");
+  assert.ok(validate);
+  const scheduled = { ...validate, id: 100, event: "schedule", check_suite_id: 100, conclusion: "cancelled" };
   const scheduledChecks = passing().map((run) => ({ ...run, id: run.id + 100, check_suite: { id: 100 }, conclusion: "skipped" }));
   assert.doesNotThrow(() => verifyReleaseChecks([
     ...passing(), ...scheduledChecks.filter((run) => run.app.id === 15368),

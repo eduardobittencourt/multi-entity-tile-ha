@@ -12,7 +12,7 @@ import {
 } from "./schema.ts";
 import { requiredElement, createEditorTemplates } from "./templates.ts";
 import {
-  resolveLanguage, getStrings, localizeHa, layoutLabels, haHelperKeys, localizedFieldLabel,
+  resolveLanguage, getStrings, localizeHa, layoutLabels, localizedFieldHelper, localizedFieldLabel,
   localizedVisibilityLabel,
 } from "../localization.ts";
 
@@ -147,8 +147,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       queueMicrotask(() => this.#moveControl(oldIndex, newIndex));
     });
     const computeLabel = ({ name }: { name: string }) => localizedFieldLabel(name, this.#hass, this.#lang);
-    const computeHelper = ({ name }: { name: string }) =>
-      Object.hasOwn(haHelperKeys, name) ? localizeHa(this.#hass, haHelperKeys[name], undefined) : undefined;
+    const computeHelper = ({ name }: { name: string }) => localizedFieldHelper(name, this.#hass);
     this.#form.computeLabel = computeLabel;
     this.#form.computeHelper = computeHelper;
     this.#form.addEventListener("value-changed", (event) => {

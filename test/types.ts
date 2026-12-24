@@ -31,9 +31,10 @@ export type BrowserCoverageEntry = Awaited<ReturnType<import("playwright").Page[
 
 declare global {
   interface Window {
+    requireFixture<T>(value: T | null | undefined, description: string): T;
     makeHass(options?: { language?: string }): HomeAssistant;
     installNativeVisibility(
-      evaluate: (conditions: VisibilityCondition[], hass: HomeAssistant, entityId?: string) => boolean,
+      evaluate: (conditions: [VisibilityCondition, ...VisibilityCondition[]], hass: HomeAssistant, entityId?: string) => boolean,
     ): { readonly listenerCount: number; notify(): void };
   }
 }
