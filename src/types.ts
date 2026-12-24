@@ -37,37 +37,57 @@ export interface FeatureConfig {
   type: string;
   entity?: string;
   feature?: FeatureConfig;
-  control?: CardConfig;
+  control?: LegacyControl;
   [key: string]: unknown;
 }
-/** Shared configuration fields; optional values also represent editor drafts. */
-export interface CardConfig {
+
+export type StateConfig = {
   entity: string;
+  attribute?: string;
+  label?: string;
+};
+
+type ControlFields = {
+  entity: string;
+  visibility?: VisibilityCondition[];
+  data?: Record<string, unknown>;
+  row?: unknown;
+};
+
+export type NativeControl = ControlFields & {
+  type: "native";
+  features: [FeatureConfig, ...FeatureConfig[]];
+};
+
+type ButtonFields = {
+  label?: string;
+  accessible_label?: string;
+  icon?: string;
+};
+
+export type LegacyControl = ControlFields & ButtonFields & (
+  | { type?: "button" }
+  | { type: "more-info" }
+  | { type: "toggle"; on_icon?: string; off_icon?: string }
+  | { type: "action"; perform_action: string }
+);
+export type ControlConfig = NativeControl | LegacyControl;
+export type ControlKind = NonNullable<ControlConfig["type"]>;
+
+interface CardOptions {
   type?: string;
   icon_entity?: string;
   title_entity?: string;
   more_info_entity?: string;
   name?: string | Record<string, unknown>;
-  states?: CardConfig[];
-  controls?: CardConfig[];
   features?: FeatureConfig[];
-  feature?: FeatureConfig;
-  control?: CardConfig;
-  visibility?: VisibilityCondition[];
   state_content?: string | string[];
   features_position?: string;
   vertical?: boolean;
   hide_state?: boolean;
   show_entity_picture?: boolean;
   time_format?: string;
-  attribute?: string;
-  label?: string;
-  accessible_label?: string;
   icon?: string;
-  on_icon?: string;
-  off_icon?: string;
-  perform_action?: string;
-  data?: Record<string, unknown>;
   tap_action?: ActionConfig;
   hold_action?: ActionConfig;
   double_tap_action?: ActionConfig;
@@ -76,6 +96,28 @@ export interface CardConfig {
   icon_double_tap_action?: ActionConfig;
   [key: string]: unknown;
 }
+
+/** Saved YAML after validation. Native Tile options pass through unchanged. */
+export interface CardConfig extends CardOptions {
+  entity: string;
+  states?: StateConfig[];
+  controls?: ControlConfig[];
+}
+
+/** A form can temporarily have no entity, feature or action. */
+export type ControlDraft = Partial<ControlFields> & ButtonFields & {
+  type?: string;
+  features?: FeatureConfig[];
+  on_icon?: string;
+  off_icon?: string;
+  perform_action?: string;
+};
+
+export interface FormDraft extends CardOptions, Partial<StateConfig>, ControlDraft {
+  states?: Partial<StateConfig>[];
+  controls?: ControlDraft[];
+}
+
 export interface ActionConfig { action: string; entity?: string; [key: string]: unknown }
 export interface GridOptions { columns: number; rows: number; min_columns: number; min_rows: number }
 export interface FeatureLayout { inline: FeatureConfig[]; below: FeatureConfig[]; columns: number }
@@ -86,23 +128,24 @@ export interface FormSchema {
   [key: string]: unknown;
 }
 export interface HAEventMap extends HTMLElementEventMap {
-  "value-changed": CustomEvent<{ value: CardConfig }>;
+  "value-changed": CustomEvent<{ value: FormDraft }>;
   "features-changed": CustomEvent<{ features: FeatureConfig[] }>;
   "expanded-will-change": CustomEvent<{ expanded: boolean }>;
   "item-moved": CustomEvent<{ oldIndex: number; newIndex: number }>;
   "edit-detail-element": CustomEvent<{ subElementConfig: { index: number; elementConfig: FeatureConfig } }>;
   "edit-sub-element": CustomEvent<{ config: FeatureConfig; saveConfig(feature: FeatureConfig): void }>;
   "config-changed": CustomEvent<{ config: CardConfig }>;
+  "hass-more-info": CustomEvent<{ entityId: string }>;
 }
 /** Properties shared by HA's form, feature and layout custom elements. */
 export interface HAElement extends HTMLElement {
   hass: HomeAssistant | undefined;
-  data: CardConfig;
+  data: FormDraft;
   schema: FormSchema[];
   computeLabel: (schema: { name: string }) => string | undefined;
   computeHelper: (schema: { name: string }) => string | undefined;
   context: { entity_id?: string };
-  config: Partial<CardConfig>;
+  config: { visibility?: VisibilityCondition[] };
   features: FeatureConfig[];
   feature: FeatureConfig;
   entityId?: string;
@@ -158,16 +201,24 @@ export interface ConditionalElement extends HTMLElement {
   setupConditionalListeners(): void;
   _conditionsVisible(): boolean;
 }
-export interface EditorEntry {
+interface EditorRow {
   row: HAElement;
   detail: HAElement;
   form: HAElement;
-  committed?: CardConfig;
-  kind?: string;
+}
+export interface StateEntry extends EditorRow {
+  scope: "state";
+  committed?: StateConfig;
+}
+export interface ControlEntry extends EditorRow {
+  scope: "control";
+  committed?: ControlConfig;
+  kind: ControlKind;
   featureEditor?: HAElement;
   visibilityEditor?: HAElement;
   loadingVisibility?: boolean;
 }
+export type EditorEntry = StateEntry | ControlEntry;
 export interface VisibilityDependencies { entityIds: string[]; hasLocation: boolean; trackAllZones: boolean }
 export interface VisibilityGroup {
   visibility: VisibilityCondition[];

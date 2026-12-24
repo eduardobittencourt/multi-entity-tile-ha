@@ -32,7 +32,7 @@ Preserve license notices.
 ## Documentation
 
 Write public documentation and code comments in English. UI localization uses
-English as the primary language with `pt-BR` localized in `src/multi-entity-tile.ts`.
+English as the primary language with `pt-BR` localized in `src/localization.ts`.
 Use [docs/README.md](docs/README.md) to choose a location: `guides/` for usage,
 `reference/` for current architecture and security, `development/` for testing,
 CI, and releases. Update incoming links when moving a guide.

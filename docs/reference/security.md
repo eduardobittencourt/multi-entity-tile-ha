@@ -21,7 +21,7 @@
 - User-supplied labels, entity names, attributes, and error messages are
   assigned through DOM APIs (`textContent`, element properties, and attributes)
   rather than interpolated into `innerHTML`.
-- Static HTML templates (`editorTemplate`, `entryTemplate`) contain only
+- Static HTML templates in `src/editor/templates.ts` contain only
   constant markup with no dynamic interpolation.
 
 ## Reporting vulnerabilities

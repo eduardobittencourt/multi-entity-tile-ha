@@ -1,6 +1,7 @@
 import type { FixtureElement, FixtureConstructor } from "./types.ts";
 import type { CardConfig, FeatureConfig, VisibilityCondition } from "../src/types.ts";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, before, beforeEach, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
@@ -17,7 +18,13 @@ let page: Page;
 before(async () => { browser = await chromium.launch(); });
 after(async () => {
   await browser?.close();
-  if (coverage && coveragePath) await coverage.writeLcov(coveragePath);
+  if (!coverage || !coveragePath) return;
+  await coverage.writeLcov(coveragePath);
+  const map: { sources: string[] } = JSON.parse(await readFile(`${modulePath}.map`, "utf8"));
+  const report = await readFile(coveragePath, "utf8");
+  const reported = [...report.matchAll(/^SF:(.+)$/gm)].map((match) => match[1]);
+  assert.ok(map.sources.length > 1, "Expected a multi-module card build");
+  assert.deepEqual(reported.sort(), map.sources.sort());
 });
 beforeEach(async () => {
   page = await browser.newPage();
@@ -102,6 +109,27 @@ test("editor holds incompatible controls in the draft and preserves compatible f
   assert.deepEqual(result.controls, [{ type: "native", entity: "switch.desk", features: [{ type: "toggle" }] }]);
 });
 
+test("clearing the final feature removes the control once and keeps its visibility draft", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    editor.hass = window.makeHass();
+    const control = {
+      type: "native", entity: "light.desk", features: [{ type: "toggle" }],
+      visibility: [{ condition: "state", state: "on" }],
+    };
+    editor.setConfig({ entity: "light.desk", controls: [structuredClone(control)] });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
+    editor.shadowRoot.querySelector<FixtureElement>('[data-action="edit"]')!.click();
+    const picker = editor.shadowRoot.querySelector("hui-card-features-editor")!;
+    for (const features of [[], [], control.features]) {
+      picker.dispatchEvent(new CustomEvent("features-changed", { detail: { features } }));
+    }
+    return { control, controls: published.map((config) => config.controls) };
+  });
+  assert.deepEqual(result.controls, [[], [result.control]]);
+});
+
 test("editor retains the published control until a replacement is ready", async () => {
   const result = await page.evaluate(async () => {
     const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
@@ -114,7 +142,7 @@ test("editor retains the published control until a replacement is ready", async 
     editor.addEventListener("config-changed", ({ detail }) => configs.push(detail.config));
     const mainForm = root.querySelector<FixtureElement>(".content")!;
     const incomplete = { ...config, states: [{}] };
-    mainForm.data = incomplete as CardConfig;
+    mainForm.data = incomplete;
     mainForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: incomplete } }));
     root.querySelector<FixtureElement>('[data-action="edit"]')!.click();
     const form = root.querySelector<FixtureElement>(".control-detail ha-form")!;
@@ -213,7 +241,9 @@ test("the controls panel opens one detail view and returns to the reorderable li
       detail: { subElementConfig: { index: 0, elementConfig: picker.features[0] } },
     }));
     nativeEditor!.saveConfig({ ...nativeEditor!.config, action_name: "Start" });
-    const savedFeature = configs.at(-1)!.controls![0].features![0];
+    const savedControl = configs.at(-1)!.controls![0];
+    if (savedControl.type !== "native") throw new Error("Expected a native control");
+    const savedFeature = savedControl.features[0];
     root.querySelector<FixtureElement>(".back-button")!.click();
     const listShown = panel.expanded && !root.querySelector<FixtureElement>(".main-view")!.hidden &&
       root.querySelector<FixtureElement>(".sub-view")!.hidden && !root.querySelector<FixtureElement>(".control-detail")!;
@@ -386,6 +416,41 @@ test("native adapter preserves icon actions, state sources and distinct feature 
   assert.equal(result.sameRenderer, true);
 });
 
+test("the adapter distinguishes default, native, empty and hidden state sources", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    card.hass = window.makeHass();
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const base = { entity: "sensor.progress", icon_entity: "light.desk", title_entity: "sensor.missing" };
+    const inspect = (options: Partial<CardConfig>) => {
+      card.setConfig({ ...base, ...options });
+      const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+      const displays = Array.from(tile.renderRoot.querySelectorAll("state-display"), (display) =>
+        [display.stateObj?.entity_id, display.content]);
+      const { name, hide_state, state_content } = tile._config;
+      return { name, hide_state, state_content, displays };
+    };
+    return {
+      fallback: inspect({ state_content: ["progress", "last_changed"], name: "Progress" }),
+      native: inspect({ states: [{ entity: "light.desk", attribute: "brightness" }], name: { type: "entity" } }),
+      empty: inspect({ states: [] }),
+      hidden: inspect({ hide_state: true }),
+    };
+  });
+  assert.deepEqual(result.fallback.displays, [
+    ["sensor.progress", ["progress"]], ["sensor.progress", ["last_changed"]],
+  ]);
+  assert.equal(result.fallback.name, "Progress");
+  assert.equal(result.fallback.hide_state, true);
+  assert.deepEqual(result.native, {
+    name: "sensor.missing", hide_state: false, state_content: ["brightness"], displays: [],
+  });
+  for (const state of [result.empty, result.hidden]) {
+    assert.equal(state.hide_state, true);
+    assert.deepEqual(state.displays, []);
+  }
+});
+
 test("feature wrapper applies props before configuration and retains a legacy icon", async () => {
   const result = await page.evaluate(async () => {
     document.createElement("multi-entity-tile") as FixtureElement;
@@ -432,6 +497,109 @@ test("reports malformed identifiers and feature lists as configuration errors", 
   assert.match(messages[1]!, /entity/);
   assert.match(messages[2]!, /features/);
   assert.match(messages[3]!, /visibility/);
+});
+
+test("saved card types and runtime validation both reject incomplete entries", async () => {
+  const messages = await page.evaluate(() => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const entity = "light.desk";
+    const invalid: CardConfig[] = [
+      // @ts-expect-error A displayed state requires an entity.
+      { entity, states: [{ attribute: "brightness" }] },
+      // @ts-expect-error Native controls require features.
+      { entity, controls: [{ type: "native", entity }] },
+      // @ts-expect-error The feature list must be non-empty.
+      { entity, controls: [{ type: "native", entity, features: [] }] },
+      // @ts-expect-error An action requires perform_action.
+      { entity, controls: [{ type: "action", entity }] },
+      // @ts-expect-error Unknown control types cannot be published.
+      { entity, controls: [{ type: "other", entity }] },
+    ];
+    return invalid.map((config) => {
+      try {
+        card.setConfig(config);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+      return "";
+    });
+  });
+  assert.match(messages[0], /states/);
+  assert.match(messages[1], /native feature/);
+  assert.match(messages[2], /native feature/);
+  assert.match(messages[3], /domain\.action/);
+  assert.match(messages[4], /Invalid control type/);
+});
+
+test("legacy controls dispatch the correct services and more-info target alongside native features", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const config: CardConfig = {
+      entity: "sensor.progress",
+      controls: [
+        { entity: "button.start" },
+        { type: "button", entity: "button.start" },
+        { type: "native", entity: "light.desk", features: [{ type: "toggle" }] },
+        { type: "toggle", entity: "lock.desk" },
+        { type: "action", entity: "light.desk", perform_action: "light.turn_on", data: { brightness: 120 } },
+        { type: "more-info", entity: "sensor.progress" },
+      ],
+    };
+    const hass = window.makeHass();
+    const calls: unknown[][] = [];
+    const targets: string[] = [];
+    hass.callService = async (...args) => { calls.push(args); };
+    card.addEventListener("hass-more-info", ({ detail }) => targets.push(detail.entityId));
+    card.setConfig(config);
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const renderer = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const wrappers = renderer.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature");
+    for (const wrapper of wrappers) wrapper.shadowRoot.querySelector("ha-control-button")?.click();
+    const native = wrappers[2].shadowRoot.querySelector("hui-card-feature")!;
+    return { calls, targets, native: native.context.entity_id };
+  });
+  assert.deepEqual(result, {
+    calls: [
+      ["button", "press", {}, { entity_id: "button.start" }],
+      ["button", "press", {}, { entity_id: "button.start" }],
+      ["lock", "unlock", {}, { entity_id: "lock.desk" }],
+      ["light", "turn_on", { brightness: 120 }, { entity_id: "light.desk" }],
+    ],
+    targets: ["sensor.progress"],
+    native: "light.desk",
+  });
+});
+
+test("legacy toggles stay disabled without a matching command and recover on state changes", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const hass = window.makeHass();
+    const calls: unknown[][] = [];
+    hass.callService = async (...args) => { calls.push(args); };
+    const entities = ["lock.desk", "switch.desk"];
+    card.setConfig({ entity: "sensor.progress", controls: entities.map((entity) => ({ type: "toggle", entity })) });
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const buttons = Array.from(tile.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature"),
+      (feature) => feature.shadowRoot.querySelector("ha-control-button")!);
+    const update = (lock: string, power: string) => {
+      card.hass = { ...hass, states: { ...hass.states,
+        "lock.desk": { entity_id: "lock.desk", state: lock },
+        "switch.desk": { entity_id: "switch.desk", state: power },
+      } };
+      const disabled = buttons.map((button) => button.disabled);
+      for (const button of buttons) button.click();
+      return disabled;
+    };
+    return { blocked: update("on", "unavailable"), ready: update("unlocked", "on"), calls };
+  });
+  assert.deepEqual(result, {
+    blocked: [true, true], ready: [false, false],
+    calls: [["lock", "lock", {}, { entity_id: "lock.desk" }], ["switch", "turn_off", {}, { entity_id: "switch.desk" }]],
+  });
 });
 
 test("card updates conditional controls dynamically, deduplicates observers and honors preview mode", async () => {
