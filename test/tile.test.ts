@@ -4101,12 +4101,18 @@ test("editor refreshes card-level missing warnings on rejected Content drafts an
       const editRect = row.querySelector<HTMLElement>('[data-action="edit"]')!.getBoundingClientRect();
       const missingBadge = row.querySelector<HTMLElement>(".missing-badge")!;
       const hiddenBadge = row.querySelector<HTMLElement>(".hidden-badge")!;
+      const missingRect = missingBadge.getBoundingClientRect();
+      const hiddenRect = hiddenBadge.getBoundingClientRect();
+      const badges = [missingRect, hiddenRect];
       return {
         bothVisible: !missingBadge.hidden && !hiddenBadge.hidden,
-        positiveWidths: textRect.width > 0 && badgesRect.width > 0,
-        withinContent: badgesRect.right <= contentRect.right + 1,
-        noOverlapEdit: badgesRect.right <= editRect.left + 1,
-        wrapped: hiddenBadge.getBoundingClientRect().top > missingBadge.getBoundingClientRect().top,
+        textFits: [missingBadge, hiddenBadge].every((badge) => badge.scrollWidth <= badge.clientWidth),
+        positiveWidths: textRect.width > 0 && badgesRect.width > 0 && badges.every((rect) => rect.width > 0),
+        withinContent: [badgesRect, ...badges].every((rect) =>
+          rect.left >= contentRect.left && rect.right <= contentRect.right),
+        noOverlapText: badges.every((rect) => rect.left >= textRect.right),
+        noOverlapEdit: [badgesRect, ...badges].every((rect) => rect.right <= editRect.left),
+        wrapped: hiddenRect.top >= missingRect.bottom,
       };
     };
     const narrowEn = measureRow();
@@ -4132,6 +4138,10 @@ test("editor refreshes card-level missing warnings on rejected Content drafts an
     hintHidden: true,
     bannerText: "Missing entities: sensor.missing_more, sensor.missing_and_hidden",
   });
-  assert.deepEqual(result.narrowEn, { bothVisible: true, positiveWidths: true, withinContent: true, noOverlapEdit: true, wrapped: true });
-  assert.deepEqual(result.narrowPt, { bothVisible: true, positiveWidths: true, withinContent: true, noOverlapEdit: true, wrapped: true });
+  const expectedRow = {
+    bothVisible: true, textFits: true, positiveWidths: true, withinContent: true,
+    noOverlapText: true, noOverlapEdit: true, wrapped: true,
+  };
+  assert.deepEqual(result.narrowEn, expectedRow);
+  assert.deepEqual(result.narrowPt, expectedRow);
 });

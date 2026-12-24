@@ -97,7 +97,9 @@
       line-height: 1.2;
       border-radius: var(--ha-border-radius-pill, 9999px);
       padding: 2px 8px;
-      white-space: nowrap;
+      box-sizing: border-box;
+      max-width: 100%;
+      overflow-wrap: anywhere;
     }
     .hidden-badge {
       color: var(--secondary-text-color);
