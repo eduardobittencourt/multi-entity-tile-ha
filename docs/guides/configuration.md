@@ -10,7 +10,7 @@
 | `icon_entity`, `icon` | Dynamic entity driving the icon and optional explicit icon override. Tapping the icon follows the native Tile action (for example toggling a light) or `icon_tap_action`. |
 | `title_entity`, `name` | Entity driving the card title and optional native Tile `name` configuration. |
 | `more_info_entity` | Entity opened when a card action uses `more-info` without an explicit `entity` (and default card tap target). |
-| `states` | Ordered list of state entries (`entity`, optional `attribute`, `label`, and `visibility`). Managed in the **Displayed states** panel with entity-scoped attribute picking and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
+| `states` | Ordered list of state entries (`entity`, optional `attribute`, `label`, `hide_unknown`, `hide_unavailable`, and `visibility`). Managed in the **Displayed states** panel with entity-scoped attribute picking and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
 | `controls` | Ordered list of control groups. Native groups use `type: native`, `entity`, native Tile `features`, and optional `visibility` conditions. |
 | `color` | Native Tile color selector. Defaults to the state color of the icon entity. |
 | `show_entity_picture` | Displays the icon entity picture instead of the icon. |
@@ -56,11 +56,38 @@ native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
   `states` option is omitted.
 - Hidden controls are removed from the Tile layout and the card recalculates its
   grid height automatically.
-- Dashboard edit preview ignores each entry's conditions. The card-level
-  `hide_state` option still takes precedence over all state entries.
+- Dashboard edit preview ignores each entry's `visibility` conditions and
+  `hide_unknown` / `hide_unavailable` filters. The card-level `hide_state`
+  option still takes precedence over all state entries.
 - If Home Assistant's native condition evaluator is unavailable, the card
   hides states and controls whose visibility it cannot determine. See the
   [fallback limits](compatibility.md#known-limits).
+
+### Hiding `unknown` and `unavailable` states
+
+Each entry in `states` supports two independent boolean options (also available
+as toggles in **Displayed states → Edit state**):
+
+- `hide_unknown`: hides the state entry when its displayed value is `"unknown"`.
+- `hide_unavailable`: hides the state entry when its displayed value is
+  `"unavailable"`.
+
+Both options default to `false` so existing cards keep showing `unknown` and
+`unavailable` values unless opted in.
+
+Filtering evaluates the entry's **displayed value**:
+
+- Without `attribute` (or with `attribute: state`), the entity's `state` is
+  checked.
+- With `attribute` set to `last_changed` (`last-changed`) or `last_updated`
+  (`last-updated`), the timestamp property on the state object (then
+  `attributes[attribute]`, then `state`) is checked, so a valid timestamp stays
+  visible even if the entity's `state` is `unavailable`.
+- With any other `attribute`, a present attribute value (including `0`, `false`,
+  or `""`) is evaluated directly and preserved even if `state` is `unknown` or
+  `unavailable`. If the attribute is absent (`null` or `undefined`), filtering
+  falls back to `state` so entries whose attributes disappear when an entity
+  goes `unavailable` or `unknown` are still hidden.
 
 ## Examples
 

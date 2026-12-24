@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { featurePosition, sameConfig, validateControl } from "../src/config.ts";
+import { featurePosition, isStateValueHidden, sameConfig, validateControl, validateState } from "../src/config.ts";
 import { localizedFieldHelper, localizedFieldLabel } from "../src/localization.ts";
 import { collectVisibilityMeta } from "../src/visibility/dependencies.ts";
 
@@ -57,4 +57,108 @@ test("visibility dependencies distinguish native references from literal states 
     assert.equal(dependencies.hasLocation, true);
     assert.equal(dependencies.trackAllZones, native);
   }
+});
+
+test("state validation accepts boolean hide flags and rejects non-boolean values in EN and pt-BR", () => {
+  assert.doesNotThrow(() => validateState({ entity: "sensor.temp" }));
+  assert.doesNotThrow(() => validateState({ entity: "sensor.temp", hide_unknown: true, hide_unavailable: false }));
+  for (const key of ["hide_unknown", "hide_unavailable"] as const) {
+    for (const invalid of ["true", 1, null, {}]) {
+      assert.throws(
+        () => validateState({ entity: "sensor.temp", [key]: invalid as unknown as boolean }, "en"),
+        new RegExp(`boolean.*${key}.*sensor\\.temp`),
+      );
+      assert.throws(
+        () => validateState({ entity: "sensor.temp", [key]: invalid as unknown as boolean }, "pt-BR"),
+        new RegExp(`booleano.*${key}.*sensor\\.temp`),
+      );
+    }
+  }
+});
+
+test("isStateValueHidden evaluates displayed values and preserves valid attributes and timestamps", () => {
+  const unavailable = { entity_id: "sensor.temp", state: "unavailable" };
+  const unknown = { entity_id: "sensor.temp", state: "unknown" };
+  const normal = { entity_id: "sensor.temp", state: "22" };
+
+  // Default (flags omitted or false) and absent state object never hide.
+  assert.equal(isStateValueHidden({}, unavailable), false);
+  assert.equal(isStateValueHidden({ hide_unknown: false, hide_unavailable: false }, unknown), false);
+  assert.equal(isStateValueHidden({ hide_unknown: true, hide_unavailable: true }, undefined), false);
+
+  // Independent flags on entity state (implicit and explicit attribute: "state").
+  assert.equal(isStateValueHidden({ hide_unknown: true }, unknown), true);
+  assert.equal(isStateValueHidden({ hide_unknown: true }, unavailable), false);
+  assert.equal(isStateValueHidden({ hide_unavailable: true }, unavailable), true);
+  assert.equal(isStateValueHidden({ hide_unavailable: true }, unknown), false);
+  assert.equal(isStateValueHidden({ attribute: "state", hide_unknown: true }, unknown), true);
+  assert.equal(isStateValueHidden({ attribute: "state", hide_unavailable: true }, unavailable), true);
+  assert.equal(isStateValueHidden({ hide_unknown: true, hide_unavailable: true }, normal), false);
+
+  // Timestamps (including hyphenated HA aliases) preserve valid values even when entity state is unknown/unavailable.
+  for (const [attr, prop] of [
+    ["last_changed", "last_changed"],
+    ["last-changed", "last_changed"],
+    ["last_updated", "last_updated"],
+    ["last-updated", "last_updated"],
+  ] as const) {
+    assert.equal(isStateValueHidden(
+      { attribute: attr, hide_unavailable: true, hide_unknown: true },
+      { ...unavailable, [prop]: "2026-12-24T10:00:00Z" },
+    ), false);
+    assert.equal(isStateValueHidden(
+      { attribute: attr, hide_unavailable: true },
+      unavailable,
+    ), true);
+    assert.equal(isStateValueHidden(
+      { attribute: attr, hide_unknown: true },
+      { ...normal, attributes: { [attr]: "unknown" } },
+    ), true);
+    assert.equal(isStateValueHidden(
+      { attribute: attr, hide_unknown: true },
+      { ...normal, [prop]: "unknown" },
+    ), true);
+  }
+  // Non-timestamp top-level fields (such as last_reported) are not read as state-display timestamps.
+  assert.equal(isStateValueHidden(
+    { attribute: "last_reported", hide_unavailable: true },
+    { ...unavailable, last_reported: "2026-12-24T10:00:00Z" } as typeof unavailable,
+  ), true);
+
+  // Regular attributes preserve valid values (including falsy 0, false, "") even when state is unavailable/unknown.
+  for (const valid of [0, false, ""]) {
+    assert.equal(isStateValueHidden(
+      { attribute: "val", hide_unknown: true, hide_unavailable: true },
+      { ...unavailable, attributes: { val: valid } },
+    ), false);
+    assert.equal(isStateValueHidden(
+      { attribute: "val", hide_unknown: true, hide_unavailable: true },
+      { ...unknown, attributes: { val: valid } },
+    ), false);
+  }
+
+  // Attribute literally "unknown" or "unavailable" hides even on normal state.
+  assert.equal(isStateValueHidden(
+    { attribute: "mode", hide_unknown: true },
+    { ...normal, attributes: { mode: "unknown" } },
+  ), true);
+  assert.equal(isStateValueHidden(
+    { attribute: "mode", hide_unavailable: true },
+    { ...normal, attributes: { mode: "unavailable" } },
+  ), true);
+  assert.equal(isStateValueHidden(
+    { attribute: "mode", hide_unknown: true },
+    { ...normal, attributes: { mode: "unavailable" } },
+  ), false);
+
+  // Absent (undefined/null) or inherited attribute falls back to stateObj.state.
+  for (const obj of [
+    { ...unavailable, attributes: {} },
+    { ...unavailable, attributes: { brightness: null } },
+    unavailable,
+  ]) {
+    assert.equal(isStateValueHidden({ attribute: "brightness", hide_unavailable: true }, obj), true);
+  }
+  assert.equal(isStateValueHidden({ attribute: "toString", hide_unavailable: true }, { ...unavailable, attributes: {} }), true);
+  assert.equal(isStateValueHidden({ attribute: "brightness", hide_unavailable: true, hide_unknown: true }, { ...normal, attributes: {} }), false);
 });

@@ -137,6 +137,8 @@ export function stateSchema() {
     { name: "entity", selector: entitySelector, required: true },
     { name: "attribute", selector: { attribute: {} }, context: { filter_entity: "entity" } },
     { name: "label", selector: textSelector },
+    { name: "hide_unknown", selector: { boolean: {} } },
+    { name: "hide_unavailable", selector: { boolean: {} } },
   ];
 }
 

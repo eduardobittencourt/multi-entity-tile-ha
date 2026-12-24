@@ -38,6 +38,7 @@
   Negating an unknown result still leaves it unknown. An `or` group with a
   matching condition is true even if another condition is unknown, and an
   `and` group with a failing condition is false. Editor preview ignores
-  visibility conditions on individual states and control groups.
+  visibility conditions and `hide_unknown` / `hide_unavailable` filters on
+  individual states and control groups.
 - Browser and Companion App caching can keep an older module loaded after an
   upgrade until the frontend is reloaded.

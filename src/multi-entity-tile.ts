@@ -2,7 +2,7 @@ import type {
   CardConfig, HomeAssistant, NativeTileConstructor, TileRenderer, VisibilityObserver,
   VisibilityGroup, VisibilityDependencies,
 } from "./types.ts";
-import { validateConfig, sameConfig, featurePosition } from "./config.ts";
+import { validateConfig, sameConfig, featurePosition, isStateValueHidden } from "./config.ts";
 import { MultiEntityTileEditor } from "./editor/editor.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
 import { inlineColumns, registerTileRenderer } from "./runtime/tile-renderer.ts";
@@ -41,6 +41,7 @@ class MultiEntityTile extends HTMLElement {
   #preview = false;
   #layout: unknown;
   #entityIds: string[] = [];
+  #valueFilterEntityIds: string[] = [];
   #observers: { element: VisibilityObserver; dependencies: VisibilityDependencies }[] = [];
   #visibilityByIndex: boolean[] = [];
   #visibilityMask = "";
@@ -123,7 +124,23 @@ class MultiEntityTile extends HTMLElement {
       };
       this.#observers.push({ element, dependencies: group.dependencies });
     }
+    this.#updateValueFilterEntities();
     this.#visibilityMask = this.#computeVisibilityMask();
+  }
+
+  #updateValueFilterEntities() {
+    if (!this.#config || this.#config.hide_state) {
+      this.#valueFilterEntityIds = [];
+      return;
+    }
+    const offset = this.#config.controls?.length ?? 0;
+    const ids = new Set<string>();
+    this.#config.states?.forEach((state, index) => {
+      if ((state.hide_unknown || state.hide_unavailable) && this.#visibilityByIndex[offset + index] !== false) {
+        ids.add(state.entity);
+      }
+    });
+    this.#valueFilterEntityIds = [...ids];
   }
 
   #effectiveConfig() {
@@ -138,7 +155,17 @@ class MultiEntityTile extends HTMLElement {
   }
 
   #computeVisibilityMask() {
-    return this.#visibilityByIndex.map((visible) => (this.#preview || visible !== false ? "1" : "0")).join("");
+    const controlCount = this.#config?.controls?.length ?? 0;
+    const states = this.#config?.hide_state ? undefined : this.#config?.states;
+    return this.#visibilityByIndex.map((visible, index) => {
+      if (this.#preview) return "1";
+      if (visible === false) return "0";
+      if (index >= controlCount && states) {
+        const state = states[index - controlCount];
+        if (state && isStateValueHidden(state, this.#hass?.states[state.entity])) return "0";
+      }
+      return "1";
+    }).join("");
   }
 
   #scheduleVisibilityRefresh() {
@@ -153,6 +180,7 @@ class MultiEntityTile extends HTMLElement {
 
   #refreshVisibility() {
     this.#visibilityDirty = false;
+    this.#updateValueFilterEntities();
     const nextMask = this.#computeVisibilityMask();
     if (nextMask === this.#visibilityMask) return;
     const controlCount = this.#config.controls?.length ?? 0;
@@ -162,8 +190,7 @@ class MultiEntityTile extends HTMLElement {
     if (!controlsChanged) {
       const config = this.#effectiveConfig();
       this.#trackEntities(config);
-      if (this.#tile.hass !== this.#hass) this.#tile.hass = this.#hass;
-      this.#tile.setVisibleStates(config.states ?? []);
+      this.#tile.setVisibleStates(config.states ?? [], this.#hass);
       return;
     }
     const prevGrid = this.getGridOptions();
@@ -192,7 +219,9 @@ class MultiEntityTile extends HTMLElement {
     tile.inert = this.#preview;
     if (config) {
       this.#trackEntities(config);
-      const dynamicStates = !config.hide_state && this.#config.states?.some((state) => state.visibility?.length);
+      const dynamicStates = !config.hide_state && Boolean(
+        this.#config.states?.some((state) => state.visibility?.length || state.hide_unknown || state.hide_unavailable),
+      );
       tile.configure(config, dynamicStates);
     }
     tile.hass = this.#hass;
@@ -240,6 +269,8 @@ class MultiEntityTile extends HTMLElement {
     const commonChanged = !previous || !hass ||
       commonHassKeys.some((key) => hass[key] !== previous[key]);
     const tile = this.#tile;
+    const checkValueFilters = !this.#preview && this.#valueFilterEntityIds.length > 0 &&
+      (commonChanged || this.#valueFilterEntityIds.some((id) => hass.states[id] !== previous.states[id]));
     try {
       for (const { element, dependencies } of this.#observers) {
         if (commonChanged || visibilityEntitiesChanged(dependencies, previous, hass)) {
@@ -248,7 +279,7 @@ class MultiEntityTile extends HTMLElement {
         }
       }
     } finally {
-      const flush = this.#updatingObservers && this.#visibilityDirty;
+      const flush = (this.#updatingObservers && this.#visibilityDirty) || checkValueFilters;
       this.#updatingObservers = false;
       if (flush) this.#refreshVisibility();
     }

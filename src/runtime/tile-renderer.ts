@@ -1,4 +1,4 @@
-import type { CardConfig, StateConfig, NativeTileConstructor, HAElement } from "../types.ts";
+import type { CardConfig, HomeAssistant, StateConfig, NativeTileConstructor, HAElement } from "../types.ts";
 import { featurePosition } from "../config.ts";
 import { entityFeature, MultiEntityFeature } from "./feature.ts";
 import { rendererTag, featureTag } from "../tags.ts";
@@ -20,7 +20,7 @@ function defaultStateSources(config: CardConfig, iconEntity: string): StateConfi
 // Otherwise hide its state line and return the sources for the secondary slot.
 function configureStates(tile: CardConfig, sources: StateConfig[] | undefined, dynamic: boolean) {
   if (sources === undefined) return;
-  // Conditional lists stay in the secondary slot even when only the icon entity is visible.
+  // Dynamic state lists stay in the secondary slot even when only the icon entity is visible.
   const nativeState = !dynamic && sources.length > 0 && sources.every(({ entity, label }) => entity === tile.entity && !label) &&
     (sources.length === 1 || sources.every(({ attribute }) => attribute));
   const alternateStates = !tile.hide_state && !nativeState ? sources : undefined;
@@ -119,12 +119,13 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       this.#renderStates();
     }
 
-    setVisibleStates(states: StateConfig[]) {
+    setVisibleStates(states: StateConfig[], hass: HomeAssistant | undefined) {
       if (!this.#sources) return;
       this.#sources.alternateStates = states;
       this.#stateLine?.remove();
       this.#stateLine = undefined;
       this.#stateFields = [];
+      if (this.hass !== hass) this.hass = hass;
       this.#renderStates();
     }
 
