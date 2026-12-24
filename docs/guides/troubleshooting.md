@@ -33,6 +33,20 @@ editor checks feature compatibility against the new entity:
 - Until the replacement is valid, the previously saved control stays active on
   the card so your dashboard does not break mid-edit.
 
+## Visual editor warns about a missing entity
+
+When a referenced entity has been renamed, disabled, or removed from Home
+Assistant, the visual editor displays a non-blocking warning banner at the top
+of the form, marks affected state and control rows with a **Missing entity**
+badge, and lists the missing entity IDs in the entry detail view. This covers
+`entity`, `icon_entity`, `title_entity`, `more_info_entity`, states, controls,
+and entity references inside `visibility` conditions.
+
+- You can still edit, reorder, duplicate, or save the card while entities are
+  missing (for example, when an integration is temporarily unloaded).
+- To clear the warning, update the affected entity picker or `visibility`
+  condition to an existing entity, or restore the integration providing it.
+
 ## Conditional or filtered state or control stays visible while editing
 
 Dashboard edit preview (`preview = true`) keeps conditional states and controls

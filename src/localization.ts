@@ -68,6 +68,11 @@ const localeTable = {
     ],
     conditional: ["Conditional", "Condicional"],
     hidden_now: ["Hidden now", "Oculto agora"],
+    missing_entity_badge: ["Missing entity", "Entidade inexistente"],
+    missing_entities_warning: [
+      (entities: string[]) => `${entities.length === 1 ? "Missing entity" : "Missing entities"}: ${entities.join(", ")}`,
+      (entities: string[]) => `${entities.length === 1 ? "Entidade inexistente" : "Entidades inexistentes"}: ${entities.join(", ")}`,
+    ],
     preview_conditions: ["Preview live conditions", "Pré-visualizar condições reais"],
     preview_conditions_helper: [
       "Apply visibility and state filters in preview without changing YAML.",

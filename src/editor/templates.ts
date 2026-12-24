@@ -68,15 +68,54 @@ export function createEditorTemplates() {
     .feature.is-hidden .feature-text {
       opacity: 0.65;
     }
-    .hidden-badge {
+    .missing-warning {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: var(--ha-border-radius-md, 12px);
+      border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 45%, transparent);
+      background: color-mix(in srgb, var(--warning-color, #ffa600) 12%, transparent);
+      color: var(--primary-text-color);
+      font-size: var(--ha-font-size-s, 0.875rem);
+      line-height: 1.4;
+    }
+    .missing-warning ha-icon {
+      color: var(--warning-color, #ffa600);
+      flex-shrink: 0;
+      --mdc-icon-size: 20px;
+    }
+    .missing-warning-text {
+      overflow-wrap: anywhere;
+    }
+    .row-badges {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .row-badges:not(:has(> :not([hidden]))) {
+      display: none;
+    }
+    .hidden-badge,
+    .missing-badge {
       flex-shrink: 0;
       font-size: var(--ha-font-size-xs, 0.75rem);
       line-height: 1.2;
-      color: var(--secondary-text-color);
-      border: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
       border-radius: var(--ha-border-radius-pill, 9999px);
       padding: 2px 8px;
       white-space: nowrap;
+    }
+    .hidden-badge {
+      color: var(--secondary-text-color);
+      border: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
+    }
+    .missing-badge {
+      color: var(--primary-text-color);
+      border: 1px solid color-mix(in srgb, var(--warning-color, #ffa600) 60%, transparent);
+      background: color-mix(in srgb, var(--warning-color, #ffa600) 16%, transparent);
     }
     .secondary {
       font-size: var(--ha-font-size-s, 0.875rem);
@@ -111,9 +150,18 @@ export function createEditorTemplates() {
     .state-detail,
     .control-detail { display: grid; gap: 16px; }
     .visibility-body { display: grid; gap: 8px; }
+    .missing-hint {
+      color: var(--warning-color, #ffa600);
+      font-size: 0.9em;
+      overflow-wrap: anywhere;
+    }
     .hint { color: var(--error-color, #db4437); font-size: 0.9em; }
   </style>
   <div class="main-view">
+    <div class="missing-warning" role="status" hidden>
+      <ha-icon icon="mdi:alert-outline" aria-hidden="true"></ha-icon>
+      <span class="missing-warning-text"></span>
+    </div>
     <ha-form class="content"></ha-form>
     <div class="hint config-hint" role="status" hidden></div>
     <ha-expansion-panel class="states-panel" outlined>
@@ -168,7 +216,10 @@ export function createEditorTemplates() {
         <span class="feature-title"></span>
         <span class="secondary"></span>
       </div>
-      <span class="hidden-badge" hidden></span>
+      <div class="row-badges">
+        <span class="missing-badge" hidden></span>
+        <span class="hidden-badge" hidden></span>
+      </div>
     </div>
     <ha-icon-button class="edit-icon" data-action="edit">
       <ha-icon icon="mdi:pencil" aria-hidden="true"></ha-icon>
@@ -191,6 +242,7 @@ export function createEditorTemplates() {
       <h3 slot="header" class="visibility-summary"></h3>
       <div class="panel-content visibility-body"></div>
     </ha-expansion-panel>
+    <div class="missing-hint" role="status" hidden></div>
     <div class="hint" role="status" hidden></div>
   </div>
 `;

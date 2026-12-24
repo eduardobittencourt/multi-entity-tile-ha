@@ -18,7 +18,8 @@ runtime imports from the entry point.
 | `runtime/preview-conditions.ts` | Session-only bridge coordinating the visual editor's live condition preview toggle with matching preview cards. |
 | `visibility/dependencies.ts` | Condition references, location cache and dependency checks. |
 | `visibility/observer.ts` | Native conditional mixin, fallback evaluator and media query listeners. |
-| `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation, feature support checks, live row hidden indicators and session-only preview toggle. |
+| `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation, feature support checks, live row hidden indicators, missing-entity warnings and session-only preview toggle. |
+| `editor/missing-entities.ts` | Pure inspection helpers collecting card, entry and visibility entity references and checking missing entity existence against `hass.states`. |
 | `editor/schema.ts` and `editor/templates.ts` | Form schemas and data, static markup and template element lookup. |
 | `localization.ts` | English and Brazilian Portuguese strings and Home Assistant label lookups. |
 | `types.ts` | Configuration, editor and Home Assistant frontend contracts. |
@@ -133,5 +134,9 @@ Independently of the preview toggle, `MultiEntityTileEditor` mounts hidden
 `multi-entity-tile-visibility` observers for rows with `visibility` conditions
 (keyed by resolved entity context and condition list) and evaluates
 `isStateValueHidden` for value-filtered state rows, forwarding `hass` updates
-only when shared context or tracked dependencies change. All row observers and
-bridge registrations are cleared when the editor disconnects.
+only when shared context or tracked dependencies change. It also caches
+tracked entity references collected by `editor/missing-entities.ts` and
+refreshes its non-blocking missing-entity banner, row badges and detail hints
+only when configuration, drafts, language or the existence of a tracked entity
+in `hass.states` changes. All row observers and bridge registrations are
+cleared when the editor disconnects.

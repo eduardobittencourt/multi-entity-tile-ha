@@ -12,6 +12,9 @@ import {
 } from "./schema.ts";
 import { requiredElement, createEditorTemplates } from "./templates.ts";
 import {
+  collectCardEntityRefs, collectEntryEntityRefs, missingEntities, trackedEntitiesExistenceChanged,
+} from "./missing-entities.ts";
+import {
   resolveLanguage, getStrings, localizeHa, layoutLabels, localizedFieldHelper, localizedFieldLabel,
   localizedVisibilityLabel,
 } from "../localization.ts";
@@ -136,10 +139,13 @@ export class MultiEntityTileEditor extends HTMLElement {
   readonly #featuresForm: HAElement;
   readonly #previewForm: HAElement;
   readonly #hint: HAElement;
+  readonly #missingWarning: HAElement;
+  readonly #missingWarningText: HAElement;
   readonly #stateList: HAElement;
   #stateEntries: StateEntry[] = [];
   readonly #list: HAElement;
   #entries: ControlEntry[] = [];
+  #trackedEntityIds: string[] = [];
   #editing: EditorEntry | null = null;
   #previewConditions = false;
 
@@ -159,6 +165,8 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#featuresForm = requiredElement(root, ".features-form");
     this.#previewForm = requiredElement(root, ".preview-conditions");
     this.#hint = requiredElement(root, ".config-hint");
+    this.#missingWarning = requiredElement(root, ".missing-warning");
+    this.#missingWarningText = requiredElement(root, ".missing-warning-text");
     this.#form.schema = [];
     this.#interactionsForm.schema = [];
     this.#featuresForm.schema = [];
@@ -248,6 +256,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       if (!this.#config) return;
       const entry = this.#insertControl({ type: "native", entity: this.#config.entity }, { kind: "native" });
       this.#syncFeaturesForm();
+      this.#syncMissingEntities();
       this.#openEntry(entry);
     });
     this.#backButton.addEventListener("click", () => this.#closeEntry({ restoreFocus: true }));
@@ -297,6 +306,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       if (entry.featureEditor) entry.featureEditor.label = ui.tile_features;
       this.#describe(entry, entry.form.data);
     }
+    this.#syncMissingEntities();
   }
 
   #localizeRowChrome(entry: EditorEntry) {
@@ -305,10 +315,41 @@ export class MultiEntityTileEditor extends HTMLElement {
     const handle = requiredElement(entry.row, ".handle");
     handle.setAttribute("aria-label", scope === "state" ? ui.reorder_state : ui.reorder_control);
     handle.title = ui.reorder_control_title;
+    requiredElement(entry.row, ".missing-badge").textContent = ui.missing_entity_badge;
     requiredElement(entry.row, ".hidden-badge").textContent = ui.hidden_now;
     requiredElement(entry.row, '[data-action="edit"]').label = scope === "state" ? ui.edit_state : ui.edit_control;
     requiredElement(entry.row, '[data-action="duplicate"]').label = scope === "state" ? ui.duplicate_state : ui.duplicate_control;
     requiredElement(entry.row, '[data-action="remove"]').label = localizeHa(this.#hass, "ui.common.remove", ui.remove)!;
+  }
+
+  #syncEntryMissingState(entry: EditorEntry, states: HomeAssistant["states"] | undefined) {
+    const missing = missingEntities(collectEntryEntityRefs(entry.form.data), states);
+    const hasMissing = missing.length > 0;
+    const { ui } = getStrings(this.#lang);
+    const detailMessage = hasMissing ? ui.missing_entities_warning(missing) : "";
+    entry.row.classList.toggle("is-missing", hasMissing);
+    const badge = requiredElement(entry.row, ".missing-badge");
+    badge.textContent = ui.missing_entity_badge;
+    badge.title = detailMessage;
+    badge.hidden = !hasMissing;
+    const detailHint = requiredElement(entry.detail, ".missing-hint");
+    detailHint.textContent = detailMessage;
+    detailHint.hidden = !hasMissing;
+  }
+
+  #syncMissingEntities() {
+    const states = this.#hass?.states;
+    const stateDrafts = this.#stateEntries.map(({ form }) => form.data);
+    const controlDrafts = this.#entries.map(({ form }) => form.data);
+    this.#trackedEntityIds = collectCardEntityRefs(this.#config, stateDrafts, controlDrafts);
+    const missing = missingEntities(this.#trackedEntityIds, states);
+    const hasMissing = missing.length > 0;
+    this.#missingWarningText.textContent = hasMissing
+      ? getStrings(this.#lang).ui.missing_entities_warning(missing)
+      : "";
+    this.#missingWarning.hidden = !hasMissing;
+    for (const entry of this.#stateEntries) this.#syncEntryMissingState(entry, states);
+    for (const entry of this.#entries) this.#syncEntryMissingState(entry, states);
   }
 
   #syncPreviewToggle() {
@@ -459,6 +500,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#syncStatesPanel();
     this.#syncFeaturesForm();
     this.#syncPreviewToggle();
+    this.#syncMissingEntities();
   }
 
   set hass(hass: HomeAssistant | undefined) {
@@ -478,6 +520,9 @@ export class MultiEntityTileEditor extends HTMLElement {
     if (refreshed) this.#applyLanguage();
     else if (servicesChanged && this.#config) {
       this.#interactionsForm.schema = interactionsSchema(this.#config, this.#hass, this.#lang);
+    }
+    if (!refreshed && trackedEntitiesExistenceChanged(this.#trackedEntityIds, previous?.states, hass?.states)) {
+      this.#syncMissingEntities();
     }
     this.#syncStatesHass(previous, hass, refreshed, commonChanged);
     this.#syncControlsHass(previous, hass, refreshed, servicesChanged, commonChanged);
@@ -600,7 +645,10 @@ export class MultiEntityTileEditor extends HTMLElement {
       after,
       move: (from, to) => this.#moveState(from, to),
       onDuplicate: () => this.#duplicateState(entry),
-      onRemove: () => { if (entry.committed) this.#publishStates(); },
+      onRemove: () => {
+        if (entry.committed) this.#publishStates();
+        else this.#syncMissingEntities();
+      },
     });
     this.#describeState(entry, draft);
     this.#syncRowVisibility(entry);
@@ -623,6 +671,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       const hint = requiredElement(copy.detail, ".hint");
       hint.textContent = errorMessage;
       hint.hidden = false;
+      this.#syncMissingEntities();
     } else {
       this.#publishStates();
     }
@@ -660,6 +709,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     } catch (error) {
       hint.textContent = (error instanceof Error ? error.message : String(error));
       hint.hidden = false;
+      this.#syncMissingEntities();
       return;
     }
     hint.hidden = true;
@@ -704,6 +754,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       onRemove: () => {
         this.#syncFeaturesForm();
         if (entry.committed) this.#publishControls();
+        else this.#syncMissingEntities();
       },
     });
     this.#describe(entry, draft);
@@ -738,6 +789,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     }
     this.#syncFeaturesForm();
     if (copy.committed) this.#publishControls();
+    else this.#syncMissingEntities();
     this.#openEntry(copy);
   }
 
@@ -836,11 +888,15 @@ export class MultiEntityTileEditor extends HTMLElement {
 
   #clearFeatures(entry: ControlEntry, entity: string, hint: HAElement) {
     hint.hidden = true;
-    if (!entry.committed) return;
+    if (!entry.committed) {
+      this.#syncMissingEntities();
+      return;
+    }
     // Only clear a published control when editing its original entity.
     if (entity !== entry.committed.entity) {
       hint.textContent = getStrings(this.#lang).errors.pending_replacement;
       hint.hidden = false;
+      this.#syncMissingEntities();
       return;
     }
     entry.committed = undefined;
@@ -871,6 +927,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     } catch (error) {
       hint.textContent = (error instanceof Error ? error.message : String(error));
       hint.hidden = false;
+      this.#syncMissingEntities();
       return;
     }
     hint.hidden = true;
@@ -922,6 +979,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#syncStatesPanel();
     this.#syncFeaturesForm();
     this.#syncPreviewToggle();
+    this.#syncMissingEntities();
     this.dispatchEvent(new CustomEvent("config-changed", {
       bubbles: true,
       composed: true,

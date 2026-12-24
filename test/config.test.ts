@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { featurePosition, isStateValueHidden, sameConfig, validateControl, validateState } from "../src/config.ts";
+import {
+  collectCardEntityRefs, collectEntryEntityRefs, collectVisibilityEntityRefs,
+  missingEntities, trackedEntitiesExistenceChanged,
+} from "../src/editor/missing-entities.ts";
 import { localizedFieldHelper, localizedFieldLabel } from "../src/localization.ts";
 import {
   isLiveConditionPreview, setLiveConditionPreview, subscribeLiveConditionPreview,
@@ -252,4 +256,124 @@ test("live condition preview bridge tracks owners by snapshot, notifies only on 
     setLiveConditionPreview(ownerA, undefined);
     setLiveConditionPreview(ownerB, undefined);
   }
+});
+
+test("missing-entity inspection collects unambiguous refs across card fields, entries and nested visibility", () => {
+  assert.deepEqual(collectVisibilityEntityRefs(undefined), []);
+  assert.deepEqual(collectVisibilityEntityRefs([]), []);
+
+  const visibility = [
+    null as unknown as Record<string, unknown>,
+    { condition: "state", entity_id: ["sensor.one", "invalid"], state: "v2.1", state_not: ["sensor.literal", "v3.0"] },
+    { condition: "state", entity: "sensor.two", target: { entity_id: "zone.ignored_non_location" } },
+    { condition: "zone", entity_id: "person.alex", zone: "zone.home" },
+    { condition: "location", target: { entity_id: ["zone.office", "person.ignored", "not-an-entity"] } },
+    { condition: "location", target: null as unknown as Record<string, unknown> },
+    { condition: "numeric_state", entity_id: "sensor.one", above: "0.5", below: "input_number.limit" },
+    { condition: "numeric_state", entity: "sensor.three", above: "input_number.min", below: 42 },
+    { condition: "sun", after: "sunset" },
+    {
+      condition: "and",
+      conditions: [
+        {
+          condition: "or",
+          conditions: [{ condition: "state", entity_id: "binary_sensor.door", state: "on" }],
+        },
+        {
+          condition: "not",
+          conditions: { condition: "state", entity_id: "switch.nested_single", state: "off" },
+        },
+      ],
+    },
+  ];
+
+  assert.deepEqual(collectVisibilityEntityRefs(visibility), [
+    "sensor.one",
+    "sensor.two",
+    "person.alex",
+    "zone.home",
+    "zone.office",
+    "input_number.limit",
+    "sensor.three",
+    "input_number.min",
+    "sun.sun",
+    "binary_sensor.door",
+    "switch.nested_single",
+  ]);
+
+  assert.deepEqual(
+    collectEntryEntityRefs({
+      entity: "sensor.entry",
+      visibility: [{ condition: "state", entity_id: "sensor.entry", state: "v2.1" }, { condition: "sun" }],
+    }),
+    ["sensor.entry", "sun.sun"],
+  );
+  assert.deepEqual(collectEntryEntityRefs({ entity: "invalid" }), []);
+
+  const cardRefs = collectCardEntityRefs(
+    {
+      entity: "light.main",
+      icon_entity: "light.icon",
+      title_entity: "light.title",
+      more_info_entity: "light.main",
+    },
+    [
+      { entity: "sensor.state_one" },
+      { entity: "light.icon", visibility: [{ condition: "state", entity_id: "binary_sensor.vis_state", state: "on" }] },
+    ],
+    [
+      {
+        type: "native",
+        entity: "switch.ctrl",
+        visibility: [{ condition: "location", target: { entity_id: "zone.work" } }],
+      },
+    ],
+  );
+  assert.deepEqual(cardRefs, [
+    "light.main",
+    "light.icon",
+    "light.title",
+    "sensor.state_one",
+    "binary_sensor.vis_state",
+    "switch.ctrl",
+    "zone.work",
+  ]);
+
+  assert.deepEqual(collectCardEntityRefs(undefined, [{ entity: "sensor.only" }], []), ["sensor.only"]);
+});
+
+test("missingEntities and trackedEntitiesExistenceChanged ignore undefined states and handle prototype keys safely", () => {
+  assert.deepEqual(missingEntities(["light.desk", "sensor.missing"], undefined), []);
+
+  const states = {
+    "light.desk": { entity_id: "light.desk", state: "on" },
+  };
+  assert.deepEqual(
+    missingEntities(["light.desk", "sensor.missing", "sensor.missing", "toString", "constructor", "__proto__"], states),
+    ["sensor.missing", "toString", "constructor", "__proto__"],
+  );
+
+  // Undefined transitions and identical snapshot references.
+  assert.equal(trackedEntitiesExistenceChanged(["light.desk"], undefined, undefined), false);
+  assert.equal(trackedEntitiesExistenceChanged(["light.desk"], undefined, states), true);
+  assert.equal(trackedEntitiesExistenceChanged(["light.desk"], states, undefined), true);
+  assert.equal(trackedEntitiesExistenceChanged(["light.desk"], states, states), false);
+
+  // Value changes to existing tracked entities and unrelated additions do not flip existence.
+  const sameExistence = {
+    "light.desk": { entity_id: "light.desk", state: "off" },
+    "sensor.unrelated": { entity_id: "sensor.unrelated", state: "1" },
+  };
+  assert.equal(
+    trackedEntitiesExistenceChanged(["light.desk", "sensor.missing", "toString"], states, sameExistence),
+    false,
+  );
+
+  // Appearance of a missing tracked entity or disappearance of an existing tracked entity triggers refresh.
+  const appeared = {
+    ...sameExistence,
+    "sensor.missing": { entity_id: "sensor.missing", state: "ok" },
+  };
+  assert.equal(trackedEntitiesExistenceChanged(["light.desk", "sensor.missing"], sameExistence, appeared), true);
+  assert.equal(trackedEntitiesExistenceChanged(["light.desk", "sensor.missing"], appeared, sameExistence), true);
 });
