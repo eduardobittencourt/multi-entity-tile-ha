@@ -1,11 +1,13 @@
 import type { LegacyControl, HomeAssistant, StateObject, FeatureConfig, HAElement } from "../types.ts";
-import { pressServices } from "../config.ts";
+import { entityDomain, pressServices } from "../config.ts";
 import { featureTag } from "../tags.ts";
 
 // The saved control snapshot survives a visibility remount. Keep its current button's refresh callback.
 const pendingLegacyActions = new WeakMap<LegacyControl, () => void>();
 
-function toggleService(domain: string, state: string) {
+type ServiceCall = [domain: string, service: string];
+
+function toggleService(domain: string, state: string): ServiceCall | undefined {
   if (domain === "lock") {
     if (state === "locked") return ["lock", "unlock"];
     if (state === "unlocked") return ["lock", "lock"];
@@ -15,11 +17,17 @@ function toggleService(domain: string, state: string) {
   }
 }
 
-function serviceFor(control: LegacyControl, stateObj?: StateObject) {
+function serviceFor(control: LegacyControl, stateObj?: StateObject): ServiceCall | undefined {
   if (!stateObj || stateObj.state === "unavailable") return;
-  const domain = control.entity.split(".")[0];
-  if (!control.type || control.type === "button") return [domain, pressServices[domain]];
-  if (control.type === "action") return control.perform_action.split(".");
+  if (control.type === "action") {
+    const [domain, service] = control.perform_action.split(".");
+    return domain && service ? [domain, service] : undefined;
+  }
+  const domain = entityDomain(control.entity);
+  if (!control.type || control.type === "button") {
+    const service = pressServices.get(domain);
+    return service ? [domain, service] : undefined;
+  }
   if (control.type === "toggle") return toggleService(domain, stateObj.state);
 }
 

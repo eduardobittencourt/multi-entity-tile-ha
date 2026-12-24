@@ -2,12 +2,13 @@ import type { CardConfig, ControlConfig, ControlDraft, ControlKind, Language, St
 import { resolveLanguage, getStrings } from "./localization.ts";
 
 export const isEntityId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
-export const pressServices: Record<string, string> = {
-  button: "press",
-  input_button: "press",
-  scene: "turn_on",
-  script: "turn_on",
-};
+export const entityDomain = (entity: string) => entity.substring(0, entity.indexOf("."));
+export const pressServices: ReadonlyMap<string, string> = new Map([
+  ["button", "press"],
+  ["input_button", "press"],
+  ["scene", "turn_on"],
+  ["script", "turn_on"],
+]);
 const validControlTypes = new Set<string>(["native", "button", "toggle", "more-info", "action"] satisfies ControlKind[]);
 export const nativeFeatureType = /^[a-z][a-z0-9-]*$/;
 
@@ -59,7 +60,7 @@ export function validateControl(control: ControlDraft, lang = resolveLanguage())
       control.features.some((feature) => typeof feature?.type !== "string" || !nativeFeatureType.test(feature.type)))) {
     throw new Error(errors.missing_native_feature);
   }
-  if (kind === "button" && !Object.hasOwn(pressServices, control.entity.split(".")[0])) {
+  if (kind === "button" && !pressServices.has(entityDomain(control.entity))) {
     throw new Error(errors.invalid_button_entity(control.entity));
   }
   if (kind === "action" && !isEntityId(control.perform_action)) {

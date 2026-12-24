@@ -1,5 +1,5 @@
 import type { CardConfig, ControlKind, FormDraft, HomeAssistant, FormSchema, Language } from "../types.ts";
-import { isEntityId, pressServices } from "../config.ts";
+import { entityDomain, isEntityId, pressServices } from "../config.ts";
 import { resolveLanguage, getStrings, localizeHa, layoutLabels, layoutOptions } from "../localization.ts";
 
 const entitySelector = { entity: {} };
@@ -13,7 +13,7 @@ const toggleIconDomains = new Set([
 
 function defaultIconTapAction(entityId: string | undefined, services: HomeAssistant["services"]) {
   if (!entityId || !isEntityId(entityId)) return "more-info";
-  const domain = entityId.split(".")[0];
+  const domain = entityDomain(entityId);
   if (toggleIconDomains.has(domain) || (services?.[domain]?.turn_on && services?.[domain]?.turn_off)) {
     return "toggle";
   }
@@ -146,10 +146,12 @@ export function controlSchema(kind: ControlKind, services: HomeAssistant["servic
   ];
   const { ui } = getStrings(lang);
   let domains;
-  if (kind === "button") domains = Object.keys(pressServices);
+  if (kind === "button") domains = [...pressServices.keys()];
   if (kind === "toggle" && services) {
-    domains = ["lock", ...Object.keys(services).filter((domain) =>
-      services[domain].turn_on && services[domain].turn_off)];
+    domains = ["lock", ...Object.keys(services).filter((domain) => {
+      const actions = services[domain];
+      return actions?.turn_on && actions.turn_off;
+    })];
   }
   const presentation: FormSchema[] = [
     { name: "icon", selector: iconSelector },

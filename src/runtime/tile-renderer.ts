@@ -48,7 +48,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
   return class extends Tile {
     #sources: TileSources | undefined;
     #secondary: Element | undefined;
-    #stateFields: HAElement[] = [];
+    #stateFields: { display: HAElement; entity: string }[] = [];
 
     constructor() {
       super();
@@ -116,6 +116,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         if (features.style.gridTemplateColumns !== columns) features.style.gridTemplateColumns = columns;
       }
       const sources = this.#sources?.alternateStates;
+      const timeFormat = this.#sources?.time_format;
       const info = this.renderRoot.querySelector("ha-tile-info");
       if (!info || !sources?.length || !this.hass) return;
       // The Tile can leave an empty secondary slot even with hide_state set.
@@ -128,20 +129,20 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         }
         this.#secondary = secondary;
         const content = document.createDocumentFragment();
-        this.#stateFields = sources.map(({ label, attribute }, index) => {
+        this.#stateFields = sources.map(({ entity, label, attribute }, index) => {
           if (index) content.append(" · ");
           if (label) content.append(`${label} `);
           const display = document.createElement("state-display");
           if (attribute) display.content = [attribute];
-          display.timeFormat = this.#sources!.time_format;
+          display.timeFormat = timeFormat;
           content.append(display);
-          return display;
+          return { display, entity };
         });
         secondary.prepend(content);
       }
-      this.#stateFields.forEach((display, index) => {
-        display.stateObj = this.hass!.states[sources[index].entity];
-      });
+      for (const { display, entity } of this.#stateFields) {
+        display.stateObj = this.hass.states[entity];
+      }
     }
   };
 }

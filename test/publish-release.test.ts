@@ -51,14 +51,20 @@ test("publisher verifies lightweight and annotated tags before creating and publ
   for (const mode of ["lightweight", "annotated"]) {
     const result = runPublisher(mode);
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.calls[0], /git\/ref\/tags\/v0.2.0/);
-    assert.match(result.calls.at(-2)!, /git\/(?:ref\/tags|tags)\//);
-    assert.match(result.calls.at(-1)!, /release edit .*--draft=false .*--latest$/);
+    const first = result.calls[0];
+    const verification = result.calls.at(-2);
+    const publish = result.calls.at(-1);
+    assert.ok(first && verification && publish);
+    assert.match(first, /git\/ref\/tags\/v0.2.0/);
+    assert.match(verification, /git\/(?:ref\/tags|tags)\//);
+    assert.match(publish, /release edit .*--draft=false .*--latest$/);
     assert.equal(result.calls.filter((call) => call.includes("/git/ref/tags/")).length, 2);
   }
   const prerelease = runPublisher("lightweight", true);
   assert.equal(prerelease.status, 0, prerelease.stderr);
-  assert.match(prerelease.calls.at(-1)!, /--prerelease --latest=false/);
+  const publish = prerelease.calls.at(-1);
+  assert.ok(publish);
+  assert.match(publish, /--prerelease --latest=false/);
 });
 
 test("publisher rejects a moved tag before creating a draft", () => {
