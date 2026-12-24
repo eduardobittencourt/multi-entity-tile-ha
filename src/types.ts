@@ -5,7 +5,6 @@ export interface StateObject {
   attributes?: Record<string, unknown>;
   last_changed?: string;
   last_updated?: string;
-  last_reported?: string;
 }
 export interface HomeAssistant {
   states: Record<string, StateObject>;
@@ -194,7 +193,7 @@ export interface NativeTileConstructor {
 }
 export interface TileRenderer extends NativeTile {
   configure(config: CardConfig, dynamicStates?: boolean): void;
-  setVisibleStates(states: StateConfig[], hass?: HomeAssistant): void;
+  setVisibleStates(states: StateConfig[], hass: HomeAssistant | undefined): void;
 }
 export interface VisibilityObserver extends HTMLElement {
   hass: HomeAssistant | undefined;

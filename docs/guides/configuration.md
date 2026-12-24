@@ -79,10 +79,10 @@ Filtering evaluates the entry's **displayed value**:
 
 - Without `attribute` (or with `attribute: state`), the entity's `state` is
   checked.
-- With `attribute` set to `last_changed`, `last_updated`, or `last_reported`,
-  the timestamp property on the state object (then `attributes[attribute]`, then
-  `state`) is checked, so a valid timestamp stays visible even if the entity's
-  `state` is `unavailable`.
+- With `attribute` set to `last_changed` (`last-changed`) or `last_updated`
+  (`last-updated`), the timestamp property on the state object (then
+  `attributes[attribute]`, then `state`) is checked, so a valid timestamp stays
+  visible even if the entity's `state` is `unavailable`.
 - With any other `attribute`, a present attribute value (including `0`, `false`,
   or `""`) is evaluated directly and preserved even if `state` is `unknown` or
   `unavailable`. If the attribute is absent (`null` or `undefined`), filtering

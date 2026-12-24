@@ -119,7 +119,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       this.#renderStates();
     }
 
-    setVisibleStates(states: StateConfig[], hass: HomeAssistant | undefined = this.hass) {
+    setVisibleStates(states: StateConfig[], hass: HomeAssistant | undefined) {
       if (!this.#sources) return;
       this.#sources.alternateStates = states;
       this.#stateLine?.remove();

@@ -95,11 +95,16 @@ test("isStateValueHidden evaluates displayed values and preserves valid attribut
   assert.equal(isStateValueHidden({ attribute: "state", hide_unavailable: true }, unavailable), true);
   assert.equal(isStateValueHidden({ hide_unknown: true, hide_unavailable: true }, normal), false);
 
-  // Timestamps preserve valid values even when entity state is unknown/unavailable.
-  for (const attr of ["last_changed", "last_updated", "last_reported"] as const) {
+  // Timestamps (including hyphenated HA aliases) preserve valid values even when entity state is unknown/unavailable.
+  for (const [attr, prop] of [
+    ["last_changed", "last_changed"],
+    ["last-changed", "last_changed"],
+    ["last_updated", "last_updated"],
+    ["last-updated", "last_updated"],
+  ] as const) {
     assert.equal(isStateValueHidden(
       { attribute: attr, hide_unavailable: true, hide_unknown: true },
-      { ...unavailable, [attr]: "2026-12-24T10:00:00Z" },
+      { ...unavailable, [prop]: "2026-12-24T10:00:00Z" },
     ), false);
     assert.equal(isStateValueHidden(
       { attribute: attr, hide_unavailable: true },
@@ -111,9 +116,14 @@ test("isStateValueHidden evaluates displayed values and preserves valid attribut
     ), true);
     assert.equal(isStateValueHidden(
       { attribute: attr, hide_unknown: true },
-      { ...normal, [attr]: "unknown" },
+      { ...normal, [prop]: "unknown" },
     ), true);
   }
+  // Non-timestamp top-level fields (such as last_reported) are not read as state-display timestamps.
+  assert.equal(isStateValueHidden(
+    { attribute: "last_reported", hide_unavailable: true },
+    { ...unavailable, last_reported: "2026-12-24T10:00:00Z" } as typeof unavailable,
+  ), true);
 
   // Regular attributes preserve valid values (including falsy 0, false, "") even when state is unavailable/unknown.
   for (const valid of [0, false, ""]) {

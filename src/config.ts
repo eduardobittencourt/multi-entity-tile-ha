@@ -24,6 +24,13 @@ export function validateState(state: Partial<StateConfig>, lang = resolveLanguag
   validateVisibility(state.visibility, state.entity, lang);
 }
 
+const timestampFields = new Map<string, "last_changed" | "last_updated">([
+  ["last_changed", "last_changed"],
+  ["last-changed", "last_changed"],
+  ["last_updated", "last_updated"],
+  ["last-updated", "last_updated"],
+]);
+
 function ownAttribute(attributes: Record<string, unknown> | undefined, attribute: string) {
   return attributes && Object.hasOwn(attributes, attribute) ? attributes[attribute] : undefined;
 }
@@ -34,11 +41,12 @@ export function isStateValueHidden(
 ): boolean {
   if (!stateObj || (!state.hide_unknown && !state.hide_unavailable)) return false;
   const { attribute } = state;
+  const timestampField = attribute ? timestampFields.get(attribute) : undefined;
   let value: unknown;
   if (!attribute || attribute === "state") {
     value = stateObj.state;
-  } else if (attribute === "last_changed" || attribute === "last_updated" || attribute === "last_reported") {
-    value = stateObj[attribute] ?? ownAttribute(stateObj.attributes, attribute) ?? stateObj.state;
+  } else if (timestampField) {
+    value = stateObj[timestampField] ?? ownAttribute(stateObj.attributes, attribute) ?? stateObj.state;
   } else {
     value = ownAttribute(stateObj.attributes, attribute) ?? stateObj.state;
   }

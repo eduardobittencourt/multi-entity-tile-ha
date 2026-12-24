@@ -2216,6 +2216,8 @@ test("state value filtering preserves valid attributes and timestamps while hidi
         { entity: "sensor.bool", attribute: "active", hide_unknown: true },
         { entity: "sensor.empty", attribute: "note", hide_unavailable: true },
         { entity: "sensor.ts", attribute: "last_changed", hide_unavailable: true },
+        { entity: "sensor.ts_alias", attribute: "last-changed", hide_unavailable: true },
+        { entity: "sensor.updated_alias", attribute: "last-updated", hide_unavailable: true },
         { entity: "sensor.literal", attribute: "mode", hide_unknown: true, hide_unavailable: true },
         { entity: "sensor.stripped", attribute: "watts", hide_unavailable: true },
         { entity: "sensor.normal_missing", attribute: "watts", hide_unavailable: true, hide_unknown: true },
@@ -2226,13 +2228,15 @@ test("state value filtering preserves valid attributes and timestamps while hidi
     hass.states["sensor.bool"] = { entity_id: "sensor.bool", state: "unknown", attributes: { active: false } };
     hass.states["sensor.empty"] = { entity_id: "sensor.empty", state: "unavailable", attributes: { note: "" } };
     hass.states["sensor.ts"] = { entity_id: "sensor.ts", state: "unavailable", last_changed: "2026-12-24T10:00:00Z" };
+    hass.states["sensor.ts_alias"] = { entity_id: "sensor.ts_alias", state: "unavailable", last_changed: "2026-12-24T10:01:00Z" };
+    hass.states["sensor.updated_alias"] = { entity_id: "sensor.updated_alias", state: "unavailable", last_updated: "2026-12-24T10:02:00Z" };
     hass.states["sensor.literal"] = { entity_id: "sensor.literal", state: "on", attributes: { mode: "unknown" } };
     hass.states["sensor.stripped"] = { entity_id: "sensor.stripped", state: "unavailable", attributes: {} };
     hass.states["sensor.normal_missing"] = { entity_id: "sensor.normal_missing", state: "on", attributes: {} };
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
     const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
-    const visible = () => Array.from(tile.renderRoot.querySelectorAll("state-display"), (d) => d.stateObj?.entity_id);
+    const visible = () => Array.from(tile.renderRoot.querySelectorAll("state-display"), (d) => [d.stateObj?.entity_id, d.content]);
     const initial = visible();
 
     card.hass = {
@@ -2248,8 +2252,26 @@ test("state value filtering preserves valid attributes and timestamps while hidi
     return { initial, recovered };
   });
   assert.deepEqual(result, {
-    initial: ["sensor.zero", "sensor.bool", "sensor.empty", "sensor.ts", "sensor.normal_missing"],
-    recovered: ["sensor.zero", "sensor.bool", "sensor.empty", "sensor.ts", "sensor.literal", "sensor.stripped", "sensor.normal_missing"],
+    initial: [
+      ["sensor.zero", ["level"]],
+      ["sensor.bool", ["active"]],
+      ["sensor.empty", ["note"]],
+      ["sensor.ts", ["last_changed"]],
+      ["sensor.ts_alias", ["last-changed"]],
+      ["sensor.updated_alias", ["last-updated"]],
+      ["sensor.normal_missing", ["watts"]],
+    ],
+    recovered: [
+      ["sensor.zero", ["level"]],
+      ["sensor.bool", ["active"]],
+      ["sensor.empty", ["note"]],
+      ["sensor.ts", ["last_changed"]],
+      ["sensor.ts_alias", ["last-changed"]],
+      ["sensor.updated_alias", ["last-updated"]],
+      ["sensor.literal", ["mode"]],
+      ["sensor.stripped", ["watts"]],
+      ["sensor.normal_missing", ["watts"]],
+    ],
   });
 });
 
@@ -2331,12 +2353,16 @@ test("combined visibility, hide_unavailable, preview and strict update filtering
     card.preview = false;
     const afterPreview = visible();
 
+    // Clearing hass explicitly clears the renderer snapshot and removes stale state displays.
+    card.hass = undefined;
+    const afterClear = { hassCleared: tile.hass === undefined, visible: visible() };
+
     const sameControl = tile === card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer") &&
       control !== null && control === tile.renderRoot.querySelector("multi-entity-tile-feature");
     card.remove();
     return {
       initial, unrelated, whileVisHidden, whileValueHidden,
-      unlockedStillUnavailable, recovered, afterFilteredHidden, inPreview, afterPreview, sameControl,
+      unlockedStillUnavailable, recovered, afterFilteredHidden, inPreview, afterPreview, afterClear, sameControl,
     };
   });
   assert.deepEqual(result, {
@@ -2349,6 +2375,7 @@ test("combined visibility, hide_unavailable, preview and strict update filtering
     afterFilteredHidden: [["sensor.gated", "75"]],
     inPreview: [["sensor.gated", "75"], ["sensor.filtered", "unknown"]],
     afterPreview: [["sensor.gated", "75"]],
+    afterClear: { hassCleared: true, visible: [] },
     sameControl: true,
   });
 });
