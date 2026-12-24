@@ -46,8 +46,13 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
-      - name: Type and generated artifact checks
+      - name: Lint, type and generated artifact checks
         run: npm run check
+      - name: Report card bundle sizes
+        shell: bash
+        run: npm run --silent size | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Check update counts in Chromium
+        run: npm run benchmark
       - name: Run regression tests with coverage
         run: npm run test:coverage
       - name: Require coverage report
