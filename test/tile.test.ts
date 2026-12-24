@@ -479,6 +479,186 @@ test("the adapter distinguishes default, native, empty and hidden state sources"
   }
 });
 
+test("state visibility filters hidden updates and changes the secondary line without remounting controls", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const visibility = [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }];
+    const progress = { entity: "sensor.progress", visibility, label: "Progress" };
+    const config: CardConfig = {
+      entity: "light.desk", time_format: "24",
+      states: [progress, { entity: "light.desk", attribute: "brightness", visibility }, progress],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    };
+    card.setConfig(config);
+    let hass = window.makeHass();
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const first = tile();
+    const control = first.renderRoot.querySelector("multi-entity-tile-feature");
+    const observer = card.shadowRoot.querySelector("multi-entity-tile-visibility")!;
+    const snapshot = () => Array.from(tile().renderRoot.querySelectorAll("state-display"), (display) =>
+      [display.stateObj?.state, display.content?.[0] ?? null, display.timeFormat]);
+    const update = (entity_id: string, state: string) => {
+      hass = { ...hass, states: { ...hass.states, [entity_id]: { entity_id, state } } };
+      card.hass = hass;
+    };
+    const empty = () => tile()._config.hide_state && !tile().renderRoot.querySelector('[slot="secondary"]');
+    const hidden = empty();
+    const writes = first.hassWrites;
+    const initial = observer.hass;
+    for (let i = 0; i < 1000; i++) update("sensor.progress", String(i));
+    update("sensor.other", "off");
+    const skipped = first.hassWrites === writes && observer.hass === initial;
+    card.preview = true;
+    const preview = snapshot();
+    card.preview = false;
+    const restored = empty();
+    update("sensor.progress", "42");
+    update("lock.desk", "unlocked");
+    const visible = snapshot();
+    const line = first.renderRoot.querySelector('[slot="secondary"]');
+    const labels = line?.textContent;
+    const before = first.hassWrites;
+    update("sensor.progress", "43");
+    const refreshed = snapshot();
+    const cached = first.hassWrites === before + 1 && line === first.renderRoot.querySelector('[slot="secondary"]');
+    update("lock.desk", "locked");
+    const hiddenAgain = empty();
+    card.setConfig(structuredClone(config));
+    const retained = first === tile() && !!control && control === tile().renderRoot.querySelector("multi-entity-tile-feature") &&
+      card.shadowRoot.querySelectorAll("multi-entity-tile-visibility").length === 1 &&
+      observer === card.shadowRoot.querySelector("multi-entity-tile-visibility");
+    card.setConfig({ ...config, hide_state: true });
+    card.preview = true;
+    const forcedHidden = empty() && !card.shadowRoot.querySelector("multi-entity-tile-visibility");
+    card.remove();
+    return { hidden, skipped, preview, restored, visible, labels, refreshed, cached, hiddenAgain, retained, forcedHidden };
+  });
+  const fields = (value: string) => [[value, null, "24"], ["off", "brightness", "24"], [value, null, "24"]];
+  assert.deepEqual(result, {
+    hidden: true, skipped: true, preview: fields("999"), restored: true, visible: fields("42"),
+    labels: "Progress  ·  · Progress ", refreshed: fields("43"), cached: true, hiddenAgain: true,
+    retained: true, forcedHidden: true,
+  });
+});
+
+test("dynamic state content survives native secondary slot replacement and preserves HA nodes", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const entity = "light.desk";
+    card.setConfig({ entity, states: [{ entity, visibility: [{ condition: "state", state: "on" }] }] });
+    card.hass = window.makeHass();
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const info = window.requireFixture(tile.renderRoot.querySelector("ha-tile-info"), "Tile info");
+    const replaceSlot = () => {
+      const slot = document.createElement("span");
+      slot.slot = "secondary";
+      const marker = document.createComment("HA");
+      slot.append(marker);
+      info.replaceChildren(slot);
+      tile.updated();
+      return () => [slot.lastChild === marker, slot.querySelectorAll("state-display").length];
+    };
+    const first = replaceSlot();
+    card.preview = true;
+    const visible = first();
+    const current = replaceSlot();
+    const replaced = current();
+    card.preview = false;
+    const hidden = current();
+    card.preview = true;
+    return { visible, replaced, hidden, restored: current() };
+  });
+  assert.deepEqual(result, { visible: [true, 1], replaced: [true, 1], hidden: [true, 0], restored: [true, 1] });
+});
+
+test("fallback state visibility honors implicit entities, indeterminate negation and decisive groups", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const unknown = { condition: "template" };
+    const current = { condition: "state", state: "off" };
+    const no = { condition: "state", state: "on" };
+    const entity = "light.desk";
+    const conditional = (label: string, condition: VisibilityCondition) => ({ entity, label, visibility: [condition] });
+    card.setConfig({ entity, states: [
+      { entity, visibility: [current] },
+      { entity: "lock.desk", visibility: [current] },
+      conditional("Unknown", { condition: "not", conditions: [unknown] }),
+      conditional("Or", { condition: "or", conditions: [unknown, current] }),
+      conditional("And", { condition: "not", conditions: [{ condition: "and", conditions: [unknown, no] }] }),
+      { entity: "sensor.progress", visibility: [] },
+    ] });
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    card.hass = window.makeHass();
+    const tile = window.requireFixture(card.shadowRoot.querySelector("multi-entity-tile-renderer"), "renderer");
+    const snapshot = () => Array.from(tile.renderRoot.querySelectorAll("state-display"), (d) => d.stateObj?.entity_id);
+    const initial = snapshot();
+    const text = tile.renderRoot.querySelector('[slot="secondary"]')?.textContent;
+    card.preview = true;
+    const preview = snapshot();
+    card.preview = false;
+    return { initial, text, preview, restored: snapshot() };
+  });
+  const light = "light.desk";
+  const initial = [light, light, light, "sensor.progress"];
+  assert.deepEqual(result, {
+    initial, text: " · Or  · And  · ", preview: [light, "lock.desk", light, light, light, "sensor.progress"], restored: initial,
+  });
+});
+
+test("native visibility shares state and control observers only for matching context", async () => {
+  const result = await page.evaluate(async () => {
+    let enabled = true;
+    let evaluations = 0;
+    const native = window.installNativeVisibility(([condition], hass, entity) => {
+      evaluations++;
+      return enabled && !!entity && hass.states[entity]?.state === condition.state;
+    });
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const visibility = [{ condition: "state", state: "on" }];
+    const shared = { entity: "switch.desk", visibility };
+    const state = { entity: "light.desk", visibility };
+    const hass = window.makeHass();
+    window.requireFixture(hass.states[shared.entity], shared.entity).state = "on";
+    card.hass = hass;
+    card.setConfig({ entity: "sensor.progress", states: [state, shared], controls: [{ ...shared, type: "toggle" }] });
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const snapshot = () => ({
+      listeners: native.listenerCount, features: tile()._config.features?.length,
+      fields: Array.from(tile().renderRoot.querySelectorAll("state-display"), (d) => d.stateObj?.entity_id),
+    });
+    const initial = snapshot();
+    const first = tile();
+    evaluations = 0;
+    card.hass = { ...hass, states: { ...hass.states, [state.entity]: { entity_id: state.entity, state: "on" } } };
+    const both = snapshot();
+    const selective = first === tile() && evaluations === 1 && first.hassWrites === 2;
+    enabled = false;
+    native.notify();
+    await Promise.resolve();
+    const disabled = snapshot();
+    enabled = true;
+    native.notify();
+    await Promise.resolve();
+    const restored = snapshot();
+    card.setConfig({ entity: state.entity, states: [{ entity: state.entity }] });
+    const reset = snapshot();
+    card.remove();
+    return { initial, both, selective, disabled, restored, reset };
+  });
+  const both = { listeners: 2, features: 1, fields: ["light.desk", "switch.desk"] };
+  assert.deepEqual(result, {
+    initial: { ...both, fields: ["switch.desk"] }, both, selective: true,
+    disabled: { listeners: 2, features: 0, fields: [] }, restored: both,
+    reset: { listeners: 0, features: 0, fields: [] },
+  });
+});
+
 test("feature wrapper applies props before configuration and retains a legacy icon", async () => {
   const result = await page.evaluate(async () => {
     document.createElement("multi-entity-tile") as FixtureElement;
@@ -540,6 +720,10 @@ test("saved card types and runtime validation both reject incomplete entries", a
     const invalid: CardConfig[] = [
       // @ts-expect-error A displayed state requires an entity.
       { entity, states: [{ attribute: "brightness" }] },
+      // @ts-expect-error State visibility requires a list of condition objects.
+      { entity, states: [{ entity, visibility: "on" }] },
+      // @ts-expect-error Null is not a visibility condition.
+      { entity, states: [{ entity, visibility: [null] }] },
       // @ts-expect-error Native controls require features.
       { entity, controls: [{ type: "native", entity }] },
       // @ts-expect-error The feature list must be non-empty.
@@ -558,7 +742,7 @@ test("saved card types and runtime validation both reject incomplete entries", a
       return "";
     });
   });
-  assertMessages(messages, [/states/, /native feature/, /native feature/, /domain\.action/, /Invalid control type/]);
+  assertMessages(messages, [/states/, /visibility/, /visibility/, /native feature/, /native feature/, /domain\.action/, /Invalid control type/]);
 });
 
 test("legacy controls dispatch the correct services and more-info target alongside native features", async () => {
@@ -1341,6 +1525,66 @@ test("native visibility shares listeners by context and reconnects after detachm
     initial: { listeners: 2, features: 2 }, notified: { listeners: 2, features: 0 },
     preview: { listeners: 2, features: 3 }, detached: { listeners: 0, features: 0 },
     reconnected: { listeners: 2, features: 2 }, reset: { listeners: 0, features: 0 },
+  });
+});
+
+test("the state editor loads visibility on demand and keeps conditions through drafts and reordering", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass();
+    const initial = [{ condition: "state", state: "off" }];
+    const first = { entity: "switch.desk", label: "Power", visibility: initial };
+    editor.setConfig({ entity: "light.desk", states: [first, { entity: "lock.desk" }] });
+    const saved: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      saved.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    root.querySelector<FixtureElement>(".state-entries .edit-icon")!.click();
+    const detail = root.querySelector<FixtureElement>(".state-detail")!;
+    const form = detail.querySelector("ha-form")!;
+    const caption = () => detail.querySelector(".visibility-summary")!.textContent;
+    const lazy = !detail.querySelector("hui-card-visibility-editor") && !detail.querySelector("hui-card-features-editor");
+    const english = caption();
+    detail.querySelector<FixtureElement>(".visibility")!.shadowRoot.querySelector("button")!.click();
+    await Promise.resolve();
+    const picker = window.requireFixture(detail.querySelector("hui-card-visibility-editor"), "state visibility editor");
+    const loaded = { entity: picker.entityId, visibility: picker.config.visibility };
+    const changeEntity = (entity: string) =>
+      form.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { entity, label: "Power" } } }));
+    const changeVisibility = (visibility: unknown) =>
+      picker.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { visibility } } }));
+    changeEntity("");
+    changeVisibility([...initial, { condition: "user", users: ["user-1"] }]);
+    const held = !saved.length && !detail.querySelector<HTMLElement>(".hint")!.hidden;
+    const portuguese = window.makeHass({ language: "pt-BR" });
+    editor.hass = portuguese;
+    const localized = [caption(), root.querySelector(".state-entries .secondary")!.textContent, picker.hass === portuguese];
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelector(".state-entries .handle")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown" }));
+    const previous = saved.at(-1)?.states?.[1];
+    root.querySelectorAll<FixtureElement>(".state-entries .edit-icon")[1]!.click();
+    changeEntity("light.desk");
+    const valid = saved.at(-1)?.states?.[1];
+    const synced = picker.entityId;
+    changeVisibility([null]);
+    const rejected = saved.length === 2 && !detail.querySelector<HTMLElement>(".hint")!.hidden;
+    changeVisibility([]);
+    const cleared = saved.at(-1)?.states?.[1];
+    const summary = caption();
+    editor.remove();
+    return { lazy, english, loaded, held, localized, previous, valid, synced, rejected, cleared, summary };
+  });
+  const visibility = [{ condition: "state", state: "off" }];
+  const loaded = { entity: "switch.desk", visibility };
+  assert.deepEqual(result, {
+    lazy: true, english: "Visibility (1 condition)", loaded, held: true,
+    localized: ["Visibilidade (2 condições)", "Power · Condicional", true],
+    previous: { ...loaded, label: "Power" }, synced: "light.desk",
+    valid: { entity: "light.desk", label: "Power", visibility: [...visibility, { condition: "user", users: ["user-1"] }] },
+    rejected: true, cleared: { entity: "light.desk", label: "Power" }, summary: "Visibilidade",
   });
 });
 

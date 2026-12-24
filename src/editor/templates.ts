@@ -162,17 +162,9 @@ export function createEditorTemplates() {
   </div>
 `;
 
-  const stateDetailTemplate = document.createElement("template");
-  stateDetailTemplate.innerHTML = `
-  <div class="state-detail">
-    <ha-form></ha-form>
-    <div class="hint" role="status" hidden></div>
-  </div>
-`;
-
   const detailTemplate = document.createElement("template");
   detailTemplate.innerHTML = `
-  <div class="control-detail">
+  <div>
     <ha-form></ha-form>
     <ha-expansion-panel class="visibility" outlined>
       <ha-icon slot="leading-icon" icon="mdi:eye"></ha-icon>
@@ -183,5 +175,5 @@ export function createEditorTemplates() {
   </div>
 `;
 
-  return { editorTemplate, rowTemplate, stateDetailTemplate, detailTemplate };
+  return { editorTemplate, rowTemplate, detailTemplate };
 }

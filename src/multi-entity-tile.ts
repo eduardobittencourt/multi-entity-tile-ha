@@ -92,17 +92,19 @@ class MultiEntityTile extends HTMLElement {
     }
     this.#visibilityDirty = false;
     this.#observers = [];
-    this.#visibilityByIndex = (this.#config?.controls ?? []).map(() => true);
+    // Controls occupy the prefix of the mask. Only changes there require a Tile remount.
+    const entries = [...(this.#config.controls ?? []), ...(this.#config.hide_state ? [] : this.#config.states ?? [])];
+    this.#visibilityByIndex = entries.map(() => true);
     const grouped = new Map<string, VisibilityGroup>();
     let native: boolean | undefined;
-    (this.#config?.controls ?? []).forEach((control, index) => {
-      if (!control.visibility?.length) return;
+    entries.forEach(({ visibility, entity }, index) => {
+      if (!visibility?.length) return;
       native ??= registerVisibilityObserver();
-      const meta = collectVisibilityMeta(control.visibility, control.entity, native);
-      const key = JSON.stringify([meta.entity, control.visibility]);
+      const meta = collectVisibilityMeta(visibility, entity, native);
+      const key = JSON.stringify([meta.entity, visibility]);
       let group = grouped.get(key);
       if (!group) {
-        group = { visibility: control.visibility, ...meta, indices: [] };
+        group = { visibility, ...meta, indices: [] };
         grouped.set(key, group);
       }
       group.indices.push(index);
@@ -124,10 +126,15 @@ class MultiEntityTile extends HTMLElement {
     this.#visibilityMask = this.#computeVisibilityMask();
   }
 
-  #effectiveConfig(config = this.#config) {
-    if (!config || !config.controls?.length || this.#preview) return config;
-    const controls = config.controls.filter((_, index) => this.#visibilityByIndex[index] !== false);
-    return controls.length === config.controls.length ? config : { ...config, controls };
+  #effectiveConfig() {
+    const config = this.#config;
+    if (!config || this.#preview || !this.#visibilityMask.includes("0")) return config;
+    const offset = config.controls?.length ?? 0;
+    return {
+      ...config,
+      controls: config.controls?.filter((_, index) => this.#visibilityMask[index] !== "0"),
+      states: config.states?.filter((_, index) => this.#visibilityMask[index + offset] !== "0"),
+    };
   }
 
   #computeVisibilityMask() {
@@ -148,8 +155,17 @@ class MultiEntityTile extends HTMLElement {
     this.#visibilityDirty = false;
     const nextMask = this.#computeVisibilityMask();
     if (nextMask === this.#visibilityMask) return;
+    const controlCount = this.#config.controls?.length ?? 0;
+    const controlsChanged = nextMask.slice(0, controlCount) !== this.#visibilityMask.slice(0, controlCount);
     this.#visibilityMask = nextMask;
-    if (!this.#tile || !this.#config) return;
+    if (!this.#tile) return;
+    if (!controlsChanged) {
+      const config = this.#effectiveConfig();
+      this.#trackEntities(config);
+      if (this.#tile.hass !== this.#hass) this.#tile.hass = this.#hass;
+      this.#tile.setVisibleStates(config.states ?? []);
+      return;
+    }
     const prevGrid = this.getGridOptions();
     // Native Tile can reuse feature widgets by position and retain their previous entity bindings.
     this.#mountTile();
@@ -161,19 +177,24 @@ class MultiEntityTile extends HTMLElement {
     }
   }
 
+  #trackEntities(config: CardConfig) {
+    this.#entityIds = [...new Set([
+      config.entity, config.icon_entity, config.title_entity, config.more_info_entity,
+      ...(config.hide_state ? [] : config.states ?? []).map(({ entity }) => entity),
+      ...(config.controls ?? []).map(({ entity }) => entity),
+    ].filter((id): id is string => Boolean(id)))];
+  }
+
   #mountTile() {
     const config = this.#effectiveConfig();
-    if (config) {
-      this.#entityIds = [...new Set([
-        config.entity, config.icon_entity, config.title_entity, config.more_info_entity,
-        ...(config.states ?? []).map(({ entity }) => entity),
-        ...(config.controls ?? []).map(({ entity }) => entity),
-      ].filter((id): id is string => Boolean(id)))];
-    }
     const tile = document.createElement(rendererTag);
     tile.layout = this.#layout;
     tile.inert = this.#preview;
-    if (config) tile.configure(config);
+    if (config) {
+      this.#trackEntities(config);
+      const dynamicStates = !config.hide_state && this.#config.states?.some((state) => state.visibility?.length);
+      tile.configure(config, dynamicStates);
+    }
     tile.hass = this.#hass;
     if (this.#tile) this.#tile.replaceWith(tile);
     else this.shadowRoot!.append(tile);
@@ -231,8 +252,8 @@ class MultiEntityTile extends HTMLElement {
       this.#updatingObservers = false;
       if (flush) this.#refreshVisibility();
     }
-    // A visibility remount has already received the latest snapshot.
-    if (tile && tile === this.#tile && (commonChanged ||
+    // A visibility refresh has already received the latest snapshot.
+    if (tile && tile === this.#tile && tile.hass !== hass && (commonChanged ||
         this.#entityIds.some((id) => hass.states[id] !== previous.states[id]))) {
       tile.hass = hass;
     }

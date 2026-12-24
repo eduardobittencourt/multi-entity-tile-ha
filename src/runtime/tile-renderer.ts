@@ -18,9 +18,10 @@ function defaultStateSources(config: CardConfig, iconEntity: string): StateConfi
 
 // Let the native Tile render its own state when it can represent all sources.
 // Otherwise hide its state line and return the sources for the secondary slot.
-function configureStates(tile: CardConfig, sources: StateConfig[] | undefined) {
+function configureStates(tile: CardConfig, sources: StateConfig[] | undefined, dynamic: boolean) {
   if (sources === undefined) return;
-  const nativeState = sources.length > 0 && sources.every(({ entity, label }) => entity === tile.entity && !label) &&
+  // Conditional lists stay in the secondary slot even when only the icon entity is visible.
+  const nativeState = !dynamic && sources.length > 0 && sources.every(({ entity, label }) => entity === tile.entity && !label) &&
     (sources.length === 1 || sources.every(({ attribute }) => attribute));
   const alternateStates = !tile.hide_state && !nativeState ? sources : undefined;
   tile.hide_state ||= !nativeState;
@@ -47,7 +48,7 @@ function configureMoreInfo(tile: CardConfig, options: CardConfig, moreInfoEntity
 function createTileRenderer(Tile: NativeTileConstructor) {
   return class extends Tile {
     #sources: TileSources | undefined;
-    #secondary: Element | undefined;
+    #stateLine: HTMLElement | undefined;
     #stateFields: { display: HAElement; entity: string }[] = [];
 
     constructor() {
@@ -66,7 +67,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       };
     }
 
-    configure(config: CardConfig) {
+    configure(config: CardConfig, dynamicStates = false) {
       const { controls = [], states, title_entity, icon_entity, more_info_entity, ...options } = config;
       const iconEntity = icon_entity || config.entity;
       const stateSources = states ?? defaultStateSources(config, iconEntity);
@@ -81,7 +82,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       }
       const nativeConfig: CardConfig = { ...options, type: "tile", entity: iconEntity, features,
         features_position: featurePosition(config) };
-      const alternateStates = configureStates(nativeConfig, stateSources);
+      const alternateStates = configureStates(nativeConfig, stateSources, dynamicStates);
       configureMoreInfo(nativeConfig, options, more_info_entity);
       super.setConfig(nativeConfig);
       this.#sources = {
@@ -115,20 +116,29 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         const columns = features.columns === inlineColumns ? `repeat(${inlineColumns}, minmax(0px, 1fr))` : "";
         if (features.style.gridTemplateColumns !== columns) features.style.gridTemplateColumns = columns;
       }
+      this.#renderStates();
+    }
+
+    setVisibleStates(states: StateConfig[]) {
+      if (!this.#sources) return;
+      this.#sources.alternateStates = states;
+      this.#stateLine?.remove();
+      this.#stateLine = undefined;
+      this.#stateFields = [];
+      this.#renderStates();
+    }
+
+    #renderStates() {
       const sources = this.#sources?.alternateStates;
       const timeFormat = this.#sources?.time_format;
-      const info = this.renderRoot.querySelector("ha-tile-info");
+      const info = this.renderRoot?.querySelector("ha-tile-info");
       if (!info || !sources?.length || !this.hass) return;
-      // The Tile can leave an empty secondary slot even with hide_state set.
-      let secondary = info.querySelector(':scope > [slot="secondary"]');
-      if (secondary !== this.#secondary || !secondary) {
-        if (!secondary) {
-          secondary = document.createElement("span");
-          secondary.slot = "secondary";
-          info.append(secondary);
-        }
-        this.#secondary = secondary;
-        const content = document.createDocumentFragment();
+      if (!this.#stateLine || !info.contains(this.#stateLine)) {
+        // Own only our content. HA can leave a secondary slot even with hide_state set.
+        const secondary = info.querySelector(':scope > [slot="secondary"]');
+        const content = document.createElement("span");
+        if (!secondary) content.slot = "secondary";
+        this.#stateLine = content;
         this.#stateFields = sources.map(({ entity, label, attribute }, index) => {
           if (index) content.append(" · ");
           if (label) content.append(`${label} `);
@@ -138,7 +148,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
           content.append(display);
           return { display, entity };
         });
-        secondary.prepend(content);
+        (secondary ?? info).prepend(content);
       }
       for (const { display, entity } of this.#stateFields) {
         display.stateObj = this.hass.states[entity];

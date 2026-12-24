@@ -35,20 +35,19 @@ function loadVisibilityEditor() {
   return visibilityEditorLoader;
 }
 
-function controlDraft(value: FormDraft, kind: ControlEntry["kind"]) {
-  const control: FormDraft = { ...value, type: kind };
-  delete control.row;
-  if (Array.isArray(control.visibility) && !control.visibility.length) delete control.visibility;
-  for (const key of Object.keys(control)) {
-    if (control[key] === undefined || control[key] === "") delete control[key];
+function entryDraft(value: FormDraft) {
+  const draft = { ...value };
+  if (Array.isArray(draft.visibility) && !draft.visibility.length) delete draft.visibility;
+  for (const key of Object.keys(draft)) {
+    if (draft[key] === undefined || draft[key] === "") delete draft[key];
   }
-  return control;
+  return draft;
 }
 
-function syncVisibilityEditor(editor: HAElement, control: ControlDraft) {
-  if (editor.entityId !== control.entity) editor.entityId = control.entity;
-  if (!sameConfig(editor.config?.visibility, control.visibility)) {
-    editor.config = control.visibility?.length ? { visibility: control.visibility } : {};
+function syncVisibilityEditor(editor: HAElement, item: FormDraft) {
+  if (editor.entityId !== item.entity) editor.entityId = item.entity;
+  if (!sameConfig(editor.config?.visibility, item.visibility)) {
+    editor.config = item.visibility?.length ? { visibility: item.visibility } : {};
   }
 }
 
@@ -340,6 +339,7 @@ export class MultiEntityTileEditor extends HTMLElement {
   #syncStatesHass(previous: HomeAssistant | undefined, hass: HomeAssistant | undefined, refreshed: boolean) {
     for (const entry of this.#stateEntries) {
       entry.form.hass = hass;
+      if (entry.visibilityEditor) entry.visibilityEditor.hass = hass;
       if (!refreshed && entityMetaChanged(entry.form.data.entity, previous, hass)) {
         this.#describeState(entry, entry.form.data);
       }
@@ -366,7 +366,14 @@ export class MultiEntityTileEditor extends HTMLElement {
     move(from: number, to: number): void;
     onRemove(): void;
   }) {
-    const { row } = entry;
+    const { row, detail } = entry;
+    detail.className = `${entry.scope}-detail`;
+    const visibilityPanel = requiredElement(detail, ".visibility");
+    visibilityPanel.addEventListener("expanded-will-change", (event) => {
+      if (event.detail.expanded) {
+        this.#attachVisibilityEditor(entry).catch(() => this.#showVisibilityEditorError(entry));
+      }
+    });
     this.#localizeRowChrome(entry);
     const handle = requiredElement(row, ".handle");
     handle.addEventListener("click", (event) => event.preventDefault());
@@ -390,7 +397,7 @@ export class MultiEntityTileEditor extends HTMLElement {
 
   #appendState(config: StateConfig) {
     const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
-    const detail = document.importNode(this.#templates.stateDetailTemplate.content.firstElementChild!, true) as HAElement;
+    const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild!, true) as HAElement;
     const form = requiredElement(detail, "ha-form");
     const entry: StateEntry = { scope: "state", row, detail, form, committed: { ...config } };
     form.hass = this.#hass;
@@ -406,7 +413,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       name === "attribute" ? getStrings(this.#lang).ui.state_attribute_helper : undefined;
     form.addEventListener("value-changed", (event) => {
       event.stopPropagation();
-      this.#updateStateEntry(entry, event.detail.value);
+      this.#updateStateEntry(entry, { visibility: form.data.visibility, ...event.detail.value });
     });
     this.#bindRowActions(entry, {
       entries: this.#stateEntries,
@@ -427,7 +434,10 @@ export class MultiEntityTileEditor extends HTMLElement {
     if (this.#editing === entry) {
       this.#subTitle.textContent = title;
     }
-    const description = [config.label, config.attribute].filter(Boolean).join(" · ");
+    const count = config.visibility?.length ?? 0;
+    requiredElement(entry.detail, ".visibility-summary").textContent =
+      localizedVisibilityLabel(count, this.#hass, this.#lang)!;
+    const description = [config.label, config.attribute, count ? ui.conditional : ""].filter(Boolean).join(" · ");
     const secondary = requiredElement(entry.row, ".secondary");
     secondary.textContent = description;
     secondary.hidden = !description;
@@ -435,10 +445,8 @@ export class MultiEntityTileEditor extends HTMLElement {
 
   #updateStateEntry(entry: StateEntry, value: FormDraft) {
     if (!this.#stateEntries.includes(entry)) return;
-    const state = { ...value };
-    for (const key of Object.keys(state)) {
-      if (state[key] === undefined || state[key] === "") delete state[key];
-    }
+    const state = entryDraft(value);
+    if (entry.visibilityEditor) syncVisibilityEditor(entry.visibilityEditor, state);
     const hint = requiredElement(entry.detail, ".hint");
     entry.form.data = state;
     this.#describeState(entry, state);
@@ -480,12 +488,6 @@ export class MultiEntityTileEditor extends HTMLElement {
       this.#updateEntry(entry, event.detail.value);
     });
     if (kind === "native") this.#attachFeatureEditor(entry, config);
-    const visibilityPanel = requiredElement(detail, ".visibility");
-    visibilityPanel.addEventListener("expanded-will-change", (event) => {
-      if (event.detail.expanded) {
-        this.#attachVisibilityEditor(entry).catch(() => this.#showVisibilityEditorError(entry));
-      }
-    });
     this.#bindRowActions(entry, {
       entries: this.#entries,
       list: this.#list,
@@ -499,12 +501,13 @@ export class MultiEntityTileEditor extends HTMLElement {
     return entry;
   }
 
-  async #attachVisibilityEditor(entry: ControlEntry) {
+  async #attachVisibilityEditor(entry: EditorEntry) {
     if (entry.visibilityEditor || entry.loadingVisibility) return;
     entry.loadingVisibility = true;
     const ready = await loadVisibilityEditor();
     entry.loadingVisibility = false;
-    if (!this.#entries.includes(entry) || entry.visibilityEditor) return;
+    const entries: readonly EditorEntry[] = entry.scope === "state" ? this.#stateEntries : this.#entries;
+    if (!entries.includes(entry) || entry.visibilityEditor) return;
     if (!ready) {
       this.#showVisibilityEditorError(entry);
       return;
@@ -516,17 +519,15 @@ export class MultiEntityTileEditor extends HTMLElement {
     editor.config = current.visibility?.length ? { visibility: current.visibility } : {};
     editor.addEventListener("value-changed", (event) => {
       event.stopPropagation();
-      const visibility = event.detail.value?.visibility;
-      const next = { ...entry.form.data };
-      if (visibility?.length) next.visibility = visibility;
-      else delete next.visibility;
-      this.#updateEntry(entry, next);
+      const next = { ...entry.form.data, visibility: event.detail.value?.visibility };
+      if (entry.scope === "state") this.#updateStateEntry(entry, next);
+      else this.#updateEntry(entry, next);
     });
     entry.visibilityEditor = editor;
     requiredElement(entry.detail, ".visibility-body").replaceChildren(editor);
   }
 
-  #showVisibilityEditorError(entry: ControlEntry) {
+  #showVisibilityEditorError(entry: EditorEntry) {
     const hint = document.createElement("div");
     hint.className = "hint";
     hint.textContent = getStrings(this.#lang).errors.visibility_editor_load;
@@ -608,7 +609,9 @@ export class MultiEntityTileEditor extends HTMLElement {
 
   #updateEntry(entry: ControlEntry, value: FormDraft) {
     if (!this.#entries.includes(entry)) return;
-    const control = controlDraft(value, entry.kind);
+    const control = entryDraft(value);
+    control.type = entry.kind;
+    delete control.row;
     const hint = requiredElement(entry.detail, ".hint");
     entry.form.data = control;
     this.#describe(entry, control);
