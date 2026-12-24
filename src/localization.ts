@@ -47,11 +47,13 @@ const localeTable = {
     states_heading: ["Displayed states", "Estados exibidos"],
     add_state: ["Add state", "Adicionar estado"],
     edit_state: ["Edit state", "Editar estado"],
+    duplicate_state: ["Duplicate state", "Duplicar estado"],
     reorder_state: ["Reorder state", "Reordenar estado"],
     advanced_options: ["Advanced options", "Opções avançadas"],
     controls_heading: ["Controls", "Controles"],
     add_control: ["Add control", "Adicionar controle"],
     edit_control: ["Edit control", "Editar controle"],
+    duplicate_control: ["Duplicate control", "Duplicar controle"],
     back: ["Back", "Voltar"],
     reorder_control: ["Reorder control", "Reordenar controle"],
     reorder_control_title: [

@@ -1,6 +1,6 @@
 import type {
   CardConfig, HomeAssistant, FeatureConfig, HAElement, EditorEntry, FormDraft, StateConfig,
-  ControlConfig, ControlDraft, NativeControl, StateEntry, ControlEntry,
+  ControlConfig, ControlDraft, ControlKind, NativeControl, StateEntry, ControlEntry,
 } from "../types.ts";
 import {
   isEntityId, nativeFeatureType, validateState, validateConfig, validateControl, sameConfig,
@@ -41,6 +41,20 @@ function entryDraft(value: FormDraft) {
   for (const key of Object.keys(draft)) {
     if (draft[key] === undefined || draft[key] === "") delete draft[key];
   }
+  return draft;
+}
+
+function stateDraft(value: FormDraft) {
+  const draft = entryDraft(value);
+  if (draft.hide_unknown === false) delete draft.hide_unknown;
+  if (draft.hide_unavailable === false) delete draft.hide_unavailable;
+  return draft;
+}
+
+function controlDraft(value: FormDraft, kind: ControlKind) {
+  const draft = entryDraft(value);
+  draft.type = kind;
+  delete draft.row;
   return draft;
 }
 
@@ -195,13 +209,14 @@ export class MultiEntityTileEditor extends HTMLElement {
     });
     requiredElement(root, ".add-state").addEventListener("click", () => {
       if (!this.#config) return;
-      const entry = this.#appendState({ entity: this.#config.entity });
+      const state: StateConfig = { entity: this.#config.entity };
+      const entry = this.#insertState(state, { committed: { ...state } });
       this.#publishStates();
       this.#openEntry(entry);
     });
     requiredElement(root, ".add-control").addEventListener("click", () => {
       if (!this.#config) return;
-      const entry = this.#appendControl();
+      const entry = this.#insertControl({ type: "native", entity: this.#config.entity }, { kind: "native" });
       this.#syncFeaturesForm();
       this.#openEntry(entry);
     });
@@ -245,6 +260,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     handle.setAttribute("aria-label", scope === "state" ? ui.reorder_state : ui.reorder_control);
     handle.title = ui.reorder_control_title;
     requiredElement(entry.row, '[data-action="edit"]').label = scope === "state" ? ui.edit_state : ui.edit_control;
+    requiredElement(entry.row, '[data-action="duplicate"]').label = scope === "state" ? ui.duplicate_state : ui.duplicate_control;
     requiredElement(entry.row, '[data-action="remove"]').label = localizeHa(this.#hass, "ui.common.remove", ui.remove)!;
   }
 
@@ -304,13 +320,20 @@ export class MultiEntityTileEditor extends HTMLElement {
       if (this.#editing?.scope === "state") this.#closeEntry();
       this.#stateList.replaceChildren();
       this.#stateEntries = [];
-      for (const state of config.states ?? []) this.#appendState(state);
+      for (const state of config.states ?? []) {
+        this.#insertState(structuredClone(state), { committed: structuredClone(state) });
+      }
     }
     if (!keepEntries) {
       if (this.#editing?.scope === "control") this.#closeEntry();
       this.#list.replaceChildren();
       this.#entries = [];
-      for (const control of config.controls ?? []) this.#appendControl(control);
+      for (const control of config.controls ?? []) {
+        this.#insertControl(structuredClone(control), {
+          kind: control.type || "button",
+          committed: structuredClone(control),
+        });
+      }
     }
     this.#syncStatesPanel();
     this.#syncFeaturesForm();
@@ -360,10 +383,12 @@ export class MultiEntityTileEditor extends HTMLElement {
     }
   }
 
-  #bindRowActions<T extends EditorEntry>(entry: T, { entries, list, move, onRemove }: {
+  #bindRowActions<T extends EditorEntry>(entry: T, { entries, list, after, move, onDuplicate, onRemove }: {
     entries: T[];
     list: HAElement;
+    after?: T;
     move(from: number, to: number): void;
+    onDuplicate(): void;
     onRemove(): void;
   }) {
     const { row, detail } = entry;
@@ -385,24 +410,32 @@ export class MultiEntityTileEditor extends HTMLElement {
       handle.focus();
     });
     requiredElement(row, '[data-action="edit"]').addEventListener("click", () => this.#openEntry(entry));
+    requiredElement(row, '[data-action="duplicate"]').addEventListener("click", () => onDuplicate());
     requiredElement(row, '[data-action="remove"]').addEventListener("click", () => {
       row.remove();
-      entries.splice(entries.indexOf(entry), 1);
+      const index = entries.indexOf(entry);
+      if (index !== -1) entries.splice(index, 1);
       if (this.#editing === entry) this.#closeEntry();
       onRemove();
     });
-    entries.push(entry);
-    list.append(row);
+    const afterIndex = after ? entries.indexOf(after) : -1;
+    if (after && afterIndex !== -1) {
+      entries.splice(afterIndex + 1, 0, entry);
+      after.row.after(row);
+    } else {
+      entries.push(entry);
+      list.append(row);
+    }
   }
 
-  #appendState(config: StateConfig) {
+  #insertState(draft: FormDraft, { committed, after }: { committed?: StateConfig; after?: StateEntry } = {}) {
     const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
     const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild!, true) as HAElement;
     const form = requiredElement(detail, "ha-form");
-    const entry: StateEntry = { scope: "state", row, detail, form, committed: { ...config } };
+    const entry: StateEntry = { scope: "state", row, detail, form, committed };
     form.hass = this.#hass;
     form.schema = stateSchema();
-    form.data = { ...config };
+    form.data = draft;
     form.computeLabel = ({ name }) => {
       if (name === "entity") return localizedFieldLabel("state_entity", this.#hass, this.#lang);
       if (name === "attribute") return localizedFieldLabel("state_attribute", this.#hass, this.#lang);
@@ -420,11 +453,35 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#bindRowActions(entry, {
       entries: this.#stateEntries,
       list: this.#stateList,
+      after,
       move: (from, to) => this.#moveState(from, to),
+      onDuplicate: () => this.#duplicateState(entry),
       onRemove: () => { if (entry.committed) this.#publishStates(); },
     });
-    this.#describeState(entry, config);
+    this.#describeState(entry, draft);
     return entry;
+  }
+
+  #duplicateState(source: StateEntry) {
+    if (!this.#config || !this.#stateEntries.includes(source)) return;
+    const draft = stateDraft(structuredClone(source.form.data));
+    let committed: StateConfig | undefined;
+    let errorMessage: string | undefined;
+    try {
+      validateState(draft, this.#lang);
+      committed = structuredClone(draft);
+    } catch (error) {
+      errorMessage = error instanceof Error ? error.message : String(error);
+    }
+    const copy = this.#insertState(draft, { committed, after: source });
+    if (errorMessage) {
+      const hint = requiredElement(copy.detail, ".hint");
+      hint.textContent = errorMessage;
+      hint.hidden = false;
+    } else {
+      this.#publishStates();
+    }
+    this.#openEntry(copy);
   }
 
   #describeState(entry: StateEntry, config: Partial<StateConfig>) {
@@ -447,9 +504,7 @@ export class MultiEntityTileEditor extends HTMLElement {
 
   #updateStateEntry(entry: StateEntry, value: FormDraft) {
     if (!this.#stateEntries.includes(entry)) return;
-    const state = entryDraft(value);
-    if (state.hide_unknown === false) delete state.hide_unknown;
-    if (state.hide_unavailable === false) delete state.hide_unavailable;
+    const state = stateDraft(value);
     if (entry.visibilityEditor) syncVisibilityEditor(entry.visibilityEditor, state);
     const hint = requiredElement(entry.detail, ".hint");
     entry.form.data = state;
@@ -462,7 +517,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       return;
     }
     hint.hidden = true;
-    entry.committed = state;
+    entry.committed = structuredClone(state);
     this.#publishStates();
   }
 
@@ -471,38 +526,72 @@ export class MultiEntityTileEditor extends HTMLElement {
   }
 
   #publishStates() {
-    const states = this.#stateEntries.flatMap(({ committed }) => (committed ? [{ ...committed }] : []));
+    const states = this.#stateEntries.flatMap(({ committed }) => (committed ? [structuredClone(committed)] : []));
     this.#publish({ ...this.#config, states }, { preserveFormDraft: !this.#hint.hidden });
   }
 
-  #appendControl(committed?: ControlConfig) {
+  #insertControl(draft: ControlDraft, { kind, committed, after }: {
+    kind: ControlKind;
+    committed?: ControlConfig;
+    after?: ControlEntry;
+  }) {
     const row = document.importNode(this.#templates.rowTemplate.content.firstElementChild!, true) as HAElement;
     const detail = document.importNode(this.#templates.detailTemplate.content.firstElementChild!, true) as HAElement;
     const form = requiredElement(detail, "ha-form");
-    const kind = committed ? committed.type || "button" : "native";
-    const config = committed ?? { type: kind, entity: this.#config.entity };
     const entry: ControlEntry = { scope: "control", row, detail, form, kind, committed };
     form.hass = this.#hass;
     form.schema = controlSchema(kind, this.#hass?.services, this.#lang);
-    form.data = { ...config };
+    form.data = draft;
     form.computeLabel = ({ name }) =>
       localizedFieldLabel(name === "entity" ? "control_entity" : name, this.#hass, this.#lang);
     form.addEventListener("value-changed", (event) => {
       event.stopPropagation();
       this.#updateEntry(entry, event.detail.value);
     });
-    if (kind === "native") this.#attachFeatureEditor(entry, config);
+    if (kind === "native") this.#attachFeatureEditor(entry, draft);
     this.#bindRowActions(entry, {
       entries: this.#entries,
       list: this.#list,
+      after,
       move: (from, to) => this.#moveControl(from, to),
+      onDuplicate: () => this.#duplicateControl(entry),
       onRemove: () => {
         this.#syncFeaturesForm();
         if (entry.committed) this.#publishControls();
       },
     });
-    this.#describe(entry, config);
+    this.#describe(entry, draft);
     return entry;
+  }
+
+  #validateDuplicateControl(copy: ControlEntry, draft: ControlDraft) {
+    const features = draft.features ?? [];
+    if (copy.featureEditor && isEntityId(draft.entity) && Array.isArray(features) && !features.length) return;
+    try {
+      validateControl(draft, this.#lang);
+      if (draft.type === "native" && copy.featureEditor) {
+        validateFeatureSupport(copy.featureEditor, draft, this.#lang);
+      }
+      copy.committed = structuredClone(draft);
+    } catch (error) {
+      const hint = requiredElement(copy.detail, ".hint");
+      hint.textContent = error instanceof Error ? error.message : String(error);
+      hint.hidden = false;
+    }
+  }
+
+  #duplicateControl(source: ControlEntry) {
+    if (!this.#config || !this.#entries.includes(source)) return;
+    const draft = controlDraft(structuredClone(source.form.data), source.kind);
+    const copy = this.#insertControl(draft, { kind: source.kind, after: source });
+    if (source.committed && sameConfig(draft, controlDraft(source.committed, source.kind))) {
+      copy.committed = structuredClone(source.committed);
+    } else {
+      this.#validateDuplicateControl(copy, draft);
+    }
+    this.#syncFeaturesForm();
+    if (copy.committed) this.#publishControls();
+    this.#openEntry(copy);
   }
 
   async #attachVisibilityEditor(entry: EditorEntry) {
@@ -613,9 +702,7 @@ export class MultiEntityTileEditor extends HTMLElement {
 
   #updateEntry(entry: ControlEntry, value: FormDraft) {
     if (!this.#entries.includes(entry)) return;
-    const control = entryDraft(value);
-    control.type = entry.kind;
-    delete control.row;
+    const control = controlDraft(value, entry.kind);
     const hint = requiredElement(entry.detail, ".hint");
     entry.form.data = control;
     this.#describe(entry, control);
@@ -639,7 +726,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       return;
     }
     hint.hidden = true;
-    entry.committed = control;
+    entry.committed = structuredClone(control);
     this.#publishControls();
   }
 
@@ -650,7 +737,7 @@ export class MultiEntityTileEditor extends HTMLElement {
   #publishControls() {
     const controls = this.#entries.flatMap(({ committed }) => {
       if (!committed) return [];
-      const control = { ...committed };
+      const control = structuredClone(committed);
       delete control.row;
       return [control];
     });

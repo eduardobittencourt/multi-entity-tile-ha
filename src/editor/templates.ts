@@ -69,6 +69,7 @@ export function createEditorTemplates() {
       color: var(--secondary-text-color);
     }
     .edit-icon,
+    .duplicate-icon,
     .remove-icon {
       --ha-icon-button-size: var(--ha-space-9, 36px);
       color: var(--secondary-text-color);
@@ -155,6 +156,9 @@ export function createEditorTemplates() {
     </div>
     <ha-icon-button class="edit-icon" data-action="edit">
       <ha-icon icon="mdi:pencil" aria-hidden="true"></ha-icon>
+    </ha-icon-button>
+    <ha-icon-button class="duplicate-icon" data-action="duplicate">
+      <ha-icon icon="mdi:content-copy" aria-hidden="true"></ha-icon>
     </ha-icon-button>
     <ha-icon-button class="remove-icon" data-action="remove">
       <ha-icon icon="mdi:delete" aria-hidden="true"></ha-icon>

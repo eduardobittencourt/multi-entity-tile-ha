@@ -26,9 +26,9 @@
   `location`, `template`, `sun`, `zone`, `device`, `and`, `or`, `not`), plus
   optional per-state `hide_unknown` and `hide_unavailable` filters. The card
   adjusts its height as controls appear and disappear.
-- Visual editor with entity pickers, native feature configuration, drag-and-drop
-  and keyboard reordering, and English (`en`) / Brazilian Portuguese (`pt-BR`)
-  localization.
+- Visual editor with entity pickers, native feature configuration, entry
+  duplication, drag-and-drop and keyboard reordering, and English (`en`) /
+  Brazilian Portuguese (`pt-BR`) localization.
 - Zero runtime dependencies: install a single prebuilt JavaScript module with
   selective `hass` update filtering.
 
