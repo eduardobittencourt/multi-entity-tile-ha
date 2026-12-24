@@ -54,7 +54,7 @@ export function collectEntryEntityRefs(entry: Partial<StateConfig> | ControlDraf
 }
 
 export function collectCardEntityRefs(
-  config: CardConfig | undefined,
+  config: Partial<CardConfig> | undefined,
   stateDrafts: readonly Partial<StateConfig>[],
   controlDrafts: readonly ControlDraft[],
 ): string[] {

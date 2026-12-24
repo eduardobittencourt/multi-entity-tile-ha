@@ -4028,3 +4028,110 @@ test("editor missing-entity warnings filter hass updates strictly, handle undefi
     bannerHidden: true, rowMissing: false, badgeHidden: true, detailHidden: true,
   });
 });
+
+test("editor refreshes card-level missing warnings on rejected Content drafts and wraps row badges in narrow layouts", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      icon_entity: "sensor.old_missing_icon",
+      states: [
+        {
+          entity: "sensor.missing_and_hidden",
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+      ],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot!;
+    const contentForm = root.querySelector<FixtureElement>(".content")!;
+    const interactionsForm = root.querySelector<FixtureElement>(".interactions")!;
+    const bannerText = root.querySelector<HTMLElement>(".missing-warning-text")!;
+    const configHint = root.querySelector<HTMLElement>(".config-hint")!;
+
+    const initialBanner = bannerText.textContent;
+
+    // Rejected Content edit (blank primary entity + changed icon_entity) updates warning without publishing.
+    const invalidDraft = { ...contentForm.data, entity: "", icon_entity: "sensor.new_missing_icon" };
+    contentForm.data = invalidDraft;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: invalidDraft } }));
+    const onRejected = {
+      publishedCount: published.length,
+      hintVisible: !configHint.hidden,
+      bannerText: bannerText.textContent,
+    };
+
+    // Valid Interactions edit while Content draft is rejected preserves Content draft warnings and adds more_info_entity.
+    interactionsForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...interactionsForm.data, more_info_entity: "sensor.missing_more" } },
+    }));
+    const afterInteraction = {
+      publishedCount: published.length,
+      bannerText: bannerText.textContent,
+    };
+
+    // Recover Content draft with existing entities -> only more_info_entity remains missing.
+    const recoveredDraft = { ...invalidDraft, entity: "light.desk", icon_entity: "light.desk" };
+    contentForm.data = recoveredDraft;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", { detail: { value: recoveredDraft } }));
+    const afterRecovery = {
+      publishedCount: published.length,
+      hintHidden: configHint.hidden,
+      bannerText: bannerText.textContent,
+    };
+
+    // Verify narrow-row badge wrapping in EN and pt-BR: badges stay within .feature-content and don't overlap edit button.
+    root.querySelector<FixtureElement>(".states-panel")!.expanded = true;
+    editor.style.width = "300px";
+    for (const button of root.querySelectorAll<HTMLElement>(".state-entries ha-icon-button")) {
+      button.style.display = "inline-block";
+      button.style.width = "36px";
+    }
+    const measureRow = () => {
+      const row = root.querySelector<HTMLElement>(".state-entries .feature")!;
+      const contentRect = row.querySelector<HTMLElement>(".feature-content")!.getBoundingClientRect();
+      const textRect = row.querySelector<HTMLElement>(".feature-text")!.getBoundingClientRect();
+      const badgesRect = row.querySelector<HTMLElement>(".row-badges")!.getBoundingClientRect();
+      const editRect = row.querySelector<HTMLElement>('[data-action="edit"]')!.getBoundingClientRect();
+      const missingBadge = row.querySelector<HTMLElement>(".missing-badge")!;
+      const hiddenBadge = row.querySelector<HTMLElement>(".hidden-badge")!;
+      return {
+        bothVisible: !missingBadge.hidden && !hiddenBadge.hidden,
+        positiveWidths: textRect.width > 0 && badgesRect.width > 0,
+        withinContent: badgesRect.right <= contentRect.right + 1,
+        noOverlapEdit: badgesRect.right <= editRect.left + 1,
+        wrapped: hiddenBadge.getBoundingClientRect().top > missingBadge.getBoundingClientRect().top,
+      };
+    };
+    const narrowEn = measureRow();
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const narrowPt = measureRow();
+
+    editor.remove();
+    return { initialBanner, onRejected, afterInteraction, afterRecovery, narrowEn, narrowPt };
+  });
+
+  assert.equal(result.initialBanner, "Missing entities: sensor.old_missing_icon, sensor.missing_and_hidden");
+  assert.deepEqual(result.onRejected, {
+    publishedCount: 0,
+    hintVisible: true,
+    bannerText: "Missing entities: sensor.new_missing_icon, sensor.missing_and_hidden",
+  });
+  assert.deepEqual(result.afterInteraction, {
+    publishedCount: 1,
+    bannerText: "Missing entities: sensor.new_missing_icon, sensor.missing_more, sensor.missing_and_hidden",
+  });
+  assert.deepEqual(result.afterRecovery, {
+    publishedCount: 2,
+    hintHidden: true,
+    bannerText: "Missing entities: sensor.missing_more, sensor.missing_and_hidden",
+  });
+  assert.deepEqual(result.narrowEn, { bothVisible: true, positiveWidths: true, withinContent: true, noOverlapEdit: true, wrapped: true });
+  assert.deepEqual(result.narrowPt, { bothVisible: true, positiveWidths: true, withinContent: true, noOverlapEdit: true, wrapped: true });
+});

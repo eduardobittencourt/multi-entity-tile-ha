@@ -40,7 +40,10 @@ Assistant, the visual editor displays a non-blocking warning banner at the top
 of the form, marks affected state and control rows with a **Missing entity**
 badge, and lists the missing entity IDs in the entry detail view. This covers
 `entity`, `icon_entity`, `title_entity`, `more_info_entity`, states, controls,
-and entity references inside `visibility` conditions.
+and explicit entity references inside `visibility` conditions (values in
+`state` or `state_not` comparisons are not inspected to avoid false positives
+on literal state strings, so missing comparison entities there do not trigger
+warnings).
 
 - You can still edit, reorder, duplicate, or save the card while entities are
   missing (for example, when an integration is temporarily unloaded).

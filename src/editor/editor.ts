@@ -146,6 +146,7 @@ export class MultiEntityTileEditor extends HTMLElement {
   readonly #list: HAElement;
   #entries: ControlEntry[] = [];
   #trackedEntityIds: string[] = [];
+  #contentDraft: FormDraft | undefined;
   #editing: EditorEntry | null = null;
   #previewConditions = false;
 
@@ -202,6 +203,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       }
       config.controls = this.#config.controls;
       config.features_position = this.#config.features_position;
+      this.#contentDraft = config;
       this.#publish(config);
     });
     this.#interactionsForm.computeLabel = computeLabel;
@@ -337,11 +339,21 @@ export class MultiEntityTileEditor extends HTMLElement {
     detailHint.hidden = !hasMissing;
   }
 
+  #cardEntitySource(): Partial<CardConfig> | undefined {
+    if (!this.#contentDraft) return this.#config;
+    return {
+      ...this.#config,
+      entity: this.#contentDraft.entity,
+      icon_entity: this.#contentDraft.icon_entity,
+      title_entity: this.#contentDraft.title_entity,
+    };
+  }
+
   #syncMissingEntities() {
     const states = this.#hass?.states;
     const stateDrafts = this.#stateEntries.map(({ form }) => form.data);
     const controlDrafts = this.#entries.map(({ form }) => form.data);
-    this.#trackedEntityIds = collectCardEntityRefs(this.#config, stateDrafts, controlDrafts);
+    this.#trackedEntityIds = collectCardEntityRefs(this.#cardEntitySource(), stateDrafts, controlDrafts);
     const missing = missingEntities(this.#trackedEntityIds, states);
     const hasMissing = missing.length > 0;
     this.#missingWarningText.textContent = hasMissing
@@ -471,6 +483,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     const keepStates = sameConfig(config.states, this.#config?.states);
     const keepEntries = sameConfig(config.controls, this.#config?.controls);
     this.#config = structuredClone(config);
+    this.#contentDraft = undefined;
     this.#form.schema = contentSchema(config, this.#hass, this.#lang);
     this.#form.data = contentFormData(config);
     this.#interactionsForm.schema = interactionsSchema(config, this.#hass, this.#lang);
@@ -958,6 +971,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     } catch (error) {
       this.#hint.textContent = (error instanceof Error ? error.message : String(error));
       this.#hint.hidden = false;
+      this.#syncMissingEntities();
       return;
     }
     if (config.entity !== this.#config.entity ||
@@ -967,6 +981,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     }
     this.#interactionsForm.data = interactionsFormData(config);
     if (!preserveFormDraft) {
+      this.#contentDraft = undefined;
       this.#hint.hidden = true;
       if (config.entity !== this.#config.entity ||
           config.title_entity !== this.#config.title_entity ||

@@ -94,7 +94,8 @@ export function createEditorTemplates() {
       flex-wrap: wrap;
       justify-content: flex-end;
       gap: 4px;
-      flex-shrink: 0;
+      min-width: 0;
+      max-width: 100%;
     }
     .row-badges:not(:has(> :not([hidden]))) {
       display: none;

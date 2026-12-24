@@ -48,7 +48,10 @@ original and open the copy for editing.
   non-blocking warning banner listing the missing entity IDs, highlights
   affected state and control rows with a **Missing entity** badge, and shows
   the row's missing entity IDs in its detail view without blocking editing or
-  saving.
+  saving. Native `visibility` conditions that compare against another entity
+  through `state` or `state_not` values are intentionally not inspected (to
+  avoid false positives on literal state strings), so missing comparison
+  entities there do not produce warnings.
 
 ## Visibility for states and controls
 

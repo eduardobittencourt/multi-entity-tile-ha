@@ -137,6 +137,6 @@ Independently of the preview toggle, `MultiEntityTileEditor` mounts hidden
 only when shared context or tracked dependencies change. It also caches
 tracked entity references collected by `editor/missing-entities.ts` and
 refreshes its non-blocking missing-entity banner, row badges and detail hints
-only when configuration, drafts, language or the existence of a tracked entity
-in `hass.states` changes. All row observers and bridge registrations are
-cleared when the editor disconnects.
+only when configuration, drafts, language, `hass.localize`, or the existence of
+a tracked entity in `hass.states` changes. All row observers and bridge
+registrations are cleared when the editor disconnects.
