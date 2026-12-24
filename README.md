@@ -23,7 +23,8 @@
   row below the header in inline mode.
 - Visibility for each state and control group using Home Assistant's
   native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
-  `location`, `template`, `sun`, `zone`, `device`, `and`, `or`, `not`). The card
+  `location`, `template`, `sun`, `zone`, `device`, `and`, `or`, `not`), plus
+  optional per-state `hide_unknown` and `hide_unavailable` filters. The card
   adjusts its height as controls appear and disappear.
 - Visual editor with entity pickers, native feature configuration, drag-and-drop
   and keyboard reordering, and English (`en`) / Brazilian Portuguese (`pt-BR`)
@@ -75,6 +76,7 @@ states:
         entity_id: light.living_room
         state: "on"
   - entity: sensor.living_room_power
+    hide_unavailable: true
 controls:
   - type: native
     entity: switch.accent_lights
@@ -106,8 +108,9 @@ electric car, solar and battery setup, and air purifier.
 - Legacy control types (`button`, `toggle`, `action`, `more-info`) remain
   supported for existing cards, while new controls created in the visual editor
   use native Tile features.
-- Editor preview ignores `visibility` conditions on individual states and
-  controls. The card-level `hide_state` setting still hides the state line.
+- Editor preview ignores `visibility` conditions and `hide_unknown` /
+  `hide_unavailable` filters on individual states and controls. The card-level
+  `hide_state` setting still hides the state line.
 
 ## Support and security
 

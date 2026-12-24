@@ -1,4 +1,4 @@
-import type { CardConfig, ControlConfig, ControlDraft, ControlKind, Language, StateConfig } from "./types.ts";
+import type { CardConfig, ControlConfig, ControlDraft, ControlKind, Language, StateConfig, StateObject } from "./types.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
 
 export const isEntityId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
@@ -16,7 +16,34 @@ export function validateState(state: Partial<StateConfig>, lang = resolveLanguag
   if (!isEntityId(state?.entity)) {
     throw new Error(getStrings(lang).errors.missing_state_entity);
   }
+  for (const key of ["hide_unknown", "hide_unavailable"] as const) {
+    if (state[key] !== undefined && typeof state[key] !== "boolean") {
+      throw new Error(getStrings(lang).errors.invalid_state_flag(key, state.entity));
+    }
+  }
   validateVisibility(state.visibility, state.entity, lang);
+}
+
+function ownAttribute(attributes: Record<string, unknown> | undefined, attribute: string) {
+  return attributes && Object.hasOwn(attributes, attribute) ? attributes[attribute] : undefined;
+}
+
+export function isStateValueHidden(
+  state: Pick<StateConfig, "attribute" | "hide_unknown" | "hide_unavailable">,
+  stateObj: StateObject | undefined,
+): boolean {
+  if (!stateObj || (!state.hide_unknown && !state.hide_unavailable)) return false;
+  const { attribute } = state;
+  let value: unknown;
+  if (!attribute || attribute === "state") {
+    value = stateObj.state;
+  } else if (attribute === "last_changed" || attribute === "last_updated" || attribute === "last_reported") {
+    value = stateObj[attribute] ?? ownAttribute(stateObj.attributes, attribute) ?? stateObj.state;
+  } else {
+    value = ownAttribute(stateObj.attributes, attribute) ?? stateObj.state;
+  }
+  return (Boolean(state.hide_unknown) && value === "unknown") ||
+    (Boolean(state.hide_unavailable) && value === "unavailable");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

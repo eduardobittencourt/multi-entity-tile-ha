@@ -724,6 +724,10 @@ test("saved card types and runtime validation both reject incomplete entries", a
       { entity, states: [{ entity, visibility: "on" }] },
       // @ts-expect-error Null is not a visibility condition.
       { entity, states: [{ entity, visibility: [null] }] },
+      // @ts-expect-error hide_unknown must be a boolean.
+      { entity, states: [{ entity, hide_unknown: "true" }] },
+      // @ts-expect-error hide_unavailable must be a boolean.
+      { entity, states: [{ entity, hide_unavailable: 1 }] },
       // @ts-expect-error Native controls require features.
       { entity, controls: [{ type: "native", entity }] },
       // @ts-expect-error The feature list must be non-empty.
@@ -742,7 +746,7 @@ test("saved card types and runtime validation both reject incomplete entries", a
       return "";
     });
   });
-  assertMessages(messages, [/states/, /visibility/, /visibility/, /native feature/, /native feature/, /domain\.action/, /Invalid control type/]);
+  assertMessages(messages, [/states/, /visibility/, /visibility/, /hide_unknown/, /hide_unavailable/, /native feature/, /native feature/, /domain\.action/, /Invalid control type/]);
 });
 
 test("legacy controls dispatch the correct services and more-info target alongside native features", async () => {
@@ -2086,4 +2090,355 @@ test("editor delegates standard labels and helpers to hass.localize with fallbac
     removeLabel: "Entfernen",
     visibilitySummary: "Sichtbarkeit (1)",
   });
+});
+
+test("hide_unknown and hide_unavailable filter states independently without flashing or remounting controls", async () => {
+  const result = await page.evaluate(async () => {
+    let createdDisplays = 0;
+    const origCreate = document.createElement.bind(document);
+    document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+      if (tag === "state-display") createdDisplays++;
+      return origCreate(tag, options);
+    }) as typeof document.createElement;
+
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    document.body.append(card);
+    // Single primary-entity state with hide_unavailable stays dynamic and never flashes on initial hass.
+    card.setConfig({
+      entity: "light.desk",
+      states: [{ entity: "light.desk", hide_unavailable: true }],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    });
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const initialTile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const initialControl = initialTile.renderRoot.querySelector("multi-entity-tile-feature");
+    let hass = window.makeHass();
+    hass.states["light.desk"] = { entity_id: "light.desk", state: "unavailable" };
+    createdDisplays = 0;
+    card.hass = hass;
+    const flashedOnInitial = createdDisplays > 0;
+    const initialEmpty = !initialTile.renderRoot.querySelector('[slot="secondary"]');
+    hass = { ...hass, states: { ...hass.states, "light.desk": { entity_id: "light.desk", state: "on" } } };
+    card.hass = hass;
+    const recoveredSingle = [
+      initialTile === card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer"),
+      initialControl === initialTile.renderRoot.querySelector("multi-entity-tile-feature"),
+      Array.from(initialTile.renderRoot.querySelectorAll("state-display"), (d) => d.stateObj?.state),
+    ];
+
+    // Multi-state card: default (neither flag), independent flags, and both enabled.
+    card.setConfig({
+      entity: "light.desk",
+      states: [
+        { entity: "sensor.a", label: "A" },
+        { entity: "sensor.b", label: "B", hide_unknown: true },
+        { entity: "sensor.c", label: "C", hide_unavailable: true },
+        { entity: "sensor.d", label: "D", hide_unknown: true, hide_unavailable: true },
+      ],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    });
+    const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const control = tile.renderRoot.querySelector("multi-entity-tile-feature");
+    const setStates = (values: Record<string, string>) => {
+      const states = { ...hass.states };
+      for (const [id, state] of Object.entries(values)) states[id] = { entity_id: id, state };
+      hass = { ...hass, states };
+      card.hass = hass;
+    };
+    const read = () => ({
+      entities: Array.from(tile.renderRoot.querySelectorAll("state-display"), (d) => [d.stateObj?.entity_id, d.stateObj?.state]),
+      text: tile.renderRoot.querySelector('[slot="secondary"]')?.textContent ?? null,
+    });
+
+    setStates({ "sensor.a": "unknown", "sensor.b": "unknown", "sensor.c": "unknown", "sensor.d": "unknown" });
+    const allUnknown = read();
+
+    setStates({ "sensor.a": "unavailable", "sensor.b": "unavailable", "sensor.c": "unavailable", "sensor.d": "unavailable" });
+    const allUnavailable = read();
+    const multiPreserved = tile === card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer") &&
+      control !== null && control === tile.renderRoot.querySelector("multi-entity-tile-feature");
+
+    // Hide every state on a card where all states have both flags, then recover without remounting controls.
+    card.setConfig({
+      entity: "light.desk",
+      states: [
+        { entity: "sensor.b", label: "B", hide_unknown: true, hide_unavailable: true },
+        { entity: "sensor.c", label: "C", hide_unknown: true, hide_unavailable: true },
+      ],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    });
+    const allCardTile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const allCardControl = allCardTile.renderRoot.querySelector("multi-entity-tile-feature");
+    const readAll = () => ({
+      entities: Array.from(allCardTile.renderRoot.querySelectorAll("state-display"), (d) => [d.stateObj?.entity_id, d.stateObj?.state]),
+      text: allCardTile.renderRoot.querySelector('[slot="secondary"]')?.textContent ?? null,
+    });
+    const allHidden = readAll();
+    setStates({ "sensor.b": "10", "sensor.c": "unavailable" });
+    const onlyFirst = readAll();
+    setStates({ "sensor.b": "10", "sensor.c": "20" });
+    const bothRecovered = readAll();
+    const preserved = [
+      multiPreserved,
+      allCardTile === card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer"),
+      allCardControl !== null && allCardControl === allCardTile.renderRoot.querySelector("multi-entity-tile-feature"),
+    ];
+    card.remove();
+    return { flashedOnInitial, initialEmpty, recoveredSingle, allUnknown, allUnavailable, allHidden, onlyFirst, bothRecovered, preserved };
+  });
+  assert.deepEqual(result, {
+    flashedOnInitial: false,
+    initialEmpty: true,
+    recoveredSingle: [true, true, ["on"]],
+    allUnknown: {
+      entities: [["sensor.a", "unknown"], ["sensor.c", "unknown"]],
+      text: "A  · C ",
+    },
+    allUnavailable: {
+      entities: [["sensor.a", "unavailable"], ["sensor.b", "unavailable"]],
+      text: "A  · B ",
+    },
+    allHidden: { entities: [], text: null },
+    onlyFirst: { entities: [["sensor.b", "10"]], text: "B " },
+    bothRecovered: { entities: [["sensor.b", "10"], ["sensor.c", "20"]], text: "B  · C " },
+    preserved: [true, true, true],
+  });
+});
+
+test("state value filtering preserves valid attributes and timestamps while hiding unavailable fallbacks", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    document.body.append(card);
+    card.setConfig({
+      entity: "light.desk",
+      states: [
+        { entity: "sensor.zero", attribute: "level", hide_unavailable: true },
+        { entity: "sensor.bool", attribute: "active", hide_unknown: true },
+        { entity: "sensor.empty", attribute: "note", hide_unavailable: true },
+        { entity: "sensor.ts", attribute: "last_changed", hide_unavailable: true },
+        { entity: "sensor.literal", attribute: "mode", hide_unknown: true, hide_unavailable: true },
+        { entity: "sensor.stripped", attribute: "watts", hide_unavailable: true },
+        { entity: "sensor.normal_missing", attribute: "watts", hide_unavailable: true, hide_unknown: true },
+      ],
+    });
+    const hass = window.makeHass();
+    hass.states["sensor.zero"] = { entity_id: "sensor.zero", state: "unavailable", attributes: { level: 0 } };
+    hass.states["sensor.bool"] = { entity_id: "sensor.bool", state: "unknown", attributes: { active: false } };
+    hass.states["sensor.empty"] = { entity_id: "sensor.empty", state: "unavailable", attributes: { note: "" } };
+    hass.states["sensor.ts"] = { entity_id: "sensor.ts", state: "unavailable", last_changed: "2026-12-24T10:00:00Z" };
+    hass.states["sensor.literal"] = { entity_id: "sensor.literal", state: "on", attributes: { mode: "unknown" } };
+    hass.states["sensor.stripped"] = { entity_id: "sensor.stripped", state: "unavailable", attributes: {} };
+    hass.states["sensor.normal_missing"] = { entity_id: "sensor.normal_missing", state: "on", attributes: {} };
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const visible = () => Array.from(tile.renderRoot.querySelectorAll("state-display"), (d) => d.stateObj?.entity_id);
+    const initial = visible();
+
+    card.hass = {
+      ...hass,
+      states: {
+        ...hass.states,
+        "sensor.literal": { entity_id: "sensor.literal", state: "on", attributes: { mode: "eco" } },
+        "sensor.stripped": { entity_id: "sensor.stripped", state: "on", attributes: { watts: 45 } },
+      },
+    };
+    const recovered = visible();
+    card.remove();
+    return { initial, recovered };
+  });
+  assert.deepEqual(result, {
+    initial: ["sensor.zero", "sensor.bool", "sensor.empty", "sensor.ts", "sensor.normal_missing"],
+    recovered: ["sensor.zero", "sensor.bool", "sensor.empty", "sensor.ts", "sensor.literal", "sensor.stripped", "sensor.normal_missing"],
+  });
+});
+
+test("combined visibility, hide_unavailable, preview and strict update filtering produce zero writes while hidden", async () => {
+  const result = await page.evaluate(async () => {
+    let evaluations = 0;
+    window.installNativeVisibility(([condition], hass) => {
+      evaluations++;
+      return typeof condition.entity_id === "string" && hass.states[condition.entity_id]?.state === condition.state;
+    });
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    document.body.append(card);
+    card.setConfig({
+      entity: "light.desk",
+      states: [
+        {
+          entity: "sensor.gated",
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+          hide_unavailable: true,
+        },
+        {
+          entity: "sensor.filtered",
+          hide_unknown: true,
+          hide_unavailable: true,
+        },
+      ],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    });
+    let hass = window.makeHass();
+    hass.states["sensor.gated"] = { entity_id: "sensor.gated", state: "unavailable" };
+    hass.states["sensor.filtered"] = { entity_id: "sensor.filtered", state: "unavailable" };
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const control = tile.renderRoot.querySelector("multi-entity-tile-feature");
+    const update = (entity_id: string, state: string) => {
+      hass = { ...hass, states: { ...hass.states, [entity_id]: { entity_id, state } } };
+      card.hass = hass;
+    };
+    const visible = () => Array.from(tile.renderRoot.querySelectorAll("state-display"), (d) => [d.stateObj?.entity_id, d.stateObj?.state]);
+
+    const initial = visible();
+
+    // Unrelated updates: 0 tile writes and 0 visibility evaluations.
+    let writes = tile.hassWrites;
+    evaluations = 0;
+    for (let i = 0; i < 500; i++) update("sensor.other", String(i));
+    const unrelated = { writes: tile.hassWrites - writes, evaluations };
+
+    // Updates to visibility-hidden state entity: 0 tile writes, 0 evaluations, stays hidden.
+    writes = tile.hassWrites;
+    evaluations = 0;
+    for (let i = 0; i < 500; i++) update("sensor.gated", i % 2 ? "42" : "unavailable");
+    const whileVisHidden = { writes: tile.hassWrites - writes, evaluations, visible: visible() };
+
+    // Repeated updates keeping hide_unavailable state hidden: 0 tile writes.
+    writes = tile.hassWrites;
+    evaluations = 0;
+    for (let i = 0; i < 500; i++) update("sensor.filtered", i % 2 ? "unknown" : "unavailable");
+    const whileValueHidden = { writes: tile.hassWrites - writes, evaluations, visible: visible() };
+
+    // Unlocking gate while sensor.gated is still "unavailable" keeps it hidden with 0 tile writes.
+    update("sensor.gated", "unavailable");
+    writes = tile.hassWrites;
+    update("lock.desk", "unlocked");
+    const unlockedStillUnavailable = { writes: tile.hassWrites - writes, visible: visible() };
+
+    // Now sensor.gated recovers to "75" and sensor.filtered recovers to "99".
+    update("sensor.gated", "75");
+    update("sensor.filtered", "99");
+    const recovered = visible();
+
+    // Back to unavailable, then preview mode shows all and exiting preview re-applies filter immediately.
+    update("sensor.filtered", "unavailable");
+    const afterFilteredHidden = visible();
+    update("sensor.filtered", "unknown");
+    card.preview = true;
+    const inPreview = visible();
+    card.preview = false;
+    const afterPreview = visible();
+
+    const sameControl = tile === card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer") &&
+      control !== null && control === tile.renderRoot.querySelector("multi-entity-tile-feature");
+    card.remove();
+    return {
+      initial, unrelated, whileVisHidden, whileValueHidden,
+      unlockedStillUnavailable, recovered, afterFilteredHidden, inPreview, afterPreview, sameControl,
+    };
+  });
+  assert.deepEqual(result, {
+    initial: [],
+    unrelated: { writes: 0, evaluations: 0 },
+    whileVisHidden: { writes: 0, evaluations: 0, visible: [] },
+    whileValueHidden: { writes: 0, evaluations: 0, visible: [] },
+    unlockedStillUnavailable: { writes: 0, visible: [] },
+    recovered: [["sensor.gated", "75"], ["sensor.filtered", "99"]],
+    afterFilteredHidden: [["sensor.gated", "75"]],
+    inPreview: [["sensor.gated", "75"], ["sensor.filtered", "unknown"]],
+    afterPreview: [["sensor.gated", "75"]],
+    sameControl: true,
+  });
+});
+
+test("state editor toggles hide_unknown and hide_unavailable, cleans false values, preserves drafts and localizes labels", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "light.desk",
+      states: [
+        { entity: "sensor.progress", label: "Job", hide_unknown: true },
+        { entity: "switch.desk" },
+      ],
+    });
+    const saved: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      saved.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    root.querySelector<FixtureElement>('.state-entries [data-action="edit"]')!.click();
+    const detail = root.querySelector<FixtureElement>(".state-detail")!;
+    const form = detail.querySelector<FixtureElement>("ha-form")!;
+
+    const schemaFields = ["hide_unknown", "hide_unavailable"].map((name) =>
+      form.schema.find((field) => field.name === name)?.selector,
+    );
+    const enLabels = [form.computeLabel({ name: "hide_unknown" }), form.computeLabel({ name: "hide_unavailable" })];
+
+    // Switch language dynamically to pt-BR.
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const ptLabels = [form.computeLabel({ name: "hide_unknown" }), form.computeLabel({ name: "hide_unavailable" })];
+
+    // Toggle hide_unavailable on, verify saved.
+    form.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...form.data, hide_unavailable: true } },
+    }));
+    const bothEnabled = saved.at(-1)?.states?.[0];
+
+    // Invalid draft preserves hide_unknown/hide_unavailable in form.data without publishing.
+    const countBeforeInvalid = saved.length;
+    form.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...form.data, entity: "" } },
+    }));
+    const draftKept = form.data.hide_unknown === true && form.data.hide_unavailable === true &&
+      saved.length === countBeforeInvalid;
+
+    // Non-boolean flag triggers localized pt-BR error.
+    form.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { entity: "sensor.progress", hide_unknown: "yes" } },
+    }));
+    const ptFlagError = detail.querySelector<HTMLElement>(".hint")!.textContent;
+
+    // Recover valid entity with both flags true, then reorder via drag-and-drop.
+    form.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { entity: "sensor.progress", label: "Job", hide_unknown: true, hide_unavailable: true } },
+    }));
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    root.querySelector<FixtureElement>(".states-sortable")!.dispatchEvent(new CustomEvent("item-moved", {
+      detail: { oldIndex: 0, newIndex: 1 },
+    }));
+    await Promise.resolve();
+    const afterReorder = saved.at(-1)?.states;
+
+    // Reopen moved entry and toggle both flags off: false keys must be omitted from saved YAML.
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="edit"]')[1]!.click();
+    const movedForm = root.querySelector<FixtureElement>(".state-detail ha-form")!;
+    movedForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...movedForm.data, hide_unknown: false, hide_unavailable: false } },
+    }));
+    const cleaned = saved.at(-1)?.states?.[1];
+    const hasFlags = [
+      Object.hasOwn(cleaned ?? {}, "hide_unknown"),
+      Object.hasOwn(cleaned ?? {}, "hide_unavailable"),
+    ];
+    editor.remove();
+    return { schemaFields, enLabels, ptLabels, bothEnabled, draftKept, ptFlagError, afterReorder, cleaned, hasFlags };
+  });
+  assert.deepEqual(result.schemaFields, [{ boolean: {} }, { boolean: {} }]);
+  assert.deepEqual(result.enLabels, ["Hide when unknown", "Hide when unavailable"]);
+  assert.deepEqual(result.ptLabels, ["Ocultar quando desconhecido", "Ocultar quando indisponível"]);
+  assert.deepEqual(result.bothEnabled, { entity: "sensor.progress", label: "Job", hide_unknown: true, hide_unavailable: true });
+  assert.equal(result.draftKept, true);
+  assert.match(result.ptFlagError!, /booleano.*hide_unknown/);
+  assert.deepEqual(result.afterReorder, [
+    { entity: "switch.desk" },
+    { entity: "sensor.progress", label: "Job", hide_unknown: true, hide_unavailable: true },
+  ]);
+  assert.deepEqual(result.cleaned, { entity: "sensor.progress", label: "Job" });
+  assert.deepEqual(result.hasFlags, [false, false]);
 });

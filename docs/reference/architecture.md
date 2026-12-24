@@ -12,7 +12,7 @@ runtime imports from the entry point.
 | Source under `src/` | Responsibility |
 | --- | --- |
 | `multi-entity-tile.ts` | Public card registration, native Tile loading, update filtering, observer grouping and renderer lifecycle. |
-| `config.ts` | Saved YAML and editor validation, configuration comparison and feature placement defaults. |
+| `config.ts` | Saved YAML and editor validation, state value filtering (`hide_unknown` / `hide_unavailable`), configuration comparison and feature placement defaults. |
 | `runtime/tile-renderer.ts` | Native Tile subclass, state displays and layout hooks. |
 | `runtime/feature.ts` | Feature wrapper, legacy controls and pending service calls. |
 | `visibility/dependencies.ts` | Condition references, location cache and dependency checks. |
@@ -67,8 +67,10 @@ entire instance. `MultiEntityTile`:
 1. Tracks the entity IDs used by the mounted Tile (`entity`, `icon_entity`,
    `title_entity`, `more_info_entity`, visible states and visible controls).
    Entities used only by hidden entries can change without updating the Tile.
-   When an entry becomes visible, including in preview, the Tile receives the
-   latest `hass` snapshot.
+   States with `hide_unknown` or `hide_unavailable` (when not hidden by a
+   `visibility` condition) are evaluated only when their own entity changes,
+   producing zero Tile writes while they remain hidden. When an entry becomes
+   visible, including in preview, the Tile receives the latest `hass` snapshot.
 2. Tracks dependencies separately for each visibility observer, including
    nested conditions, the current entry's entity when implicit, `entity_id`,
    `entity`, `zone`, and entity references in `above` and `below`. Quoted
@@ -107,8 +109,9 @@ also applies any pending results without evaluating conditions again.
 The visibility mask stores controls first and states second. Changes limited
 to states refresh only the content owned by the adapter in the secondary
 slot, keeping the Tile and feature widgets mounted. Lists with conditional
-states always use this slot so the adapter can switch between an empty
-line, a single state and multiple states without replacing the Tile.
+or value-filtered (`hide_unknown` / `hide_unavailable`) states always use this
+slot so the adapter can switch between an empty line, a single state and
+multiple states without replacing the Tile.
 
 When the visible controls change, the card remounts the Tile so native
 feature slots bind to the correct entities. If the grid dimensions change,

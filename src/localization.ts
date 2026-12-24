@@ -42,6 +42,8 @@ const localeTable = {
       "Deixe vazio para o estado da entidade, ou escolha um atributo ou last_changed.",
     ],
     state_label: ["Label", "Rótulo"],
+    state_hide_unknown: ["Hide when unknown", "Ocultar quando desconhecido"],
+    state_hide_unavailable: ["Hide when unavailable", "Ocultar quando indisponível"],
     states_heading: ["Displayed states", "Estados exibidos"],
     add_state: ["Add state", "Adicionar estado"],
     edit_state: ["Edit state", "Editar estado"],
@@ -122,6 +124,10 @@ const localeTable = {
     invalid_visibility: [
       (entity: string) => `Provide a valid list in visibility for ${entity}.`,
       (entity: string) => `Informe uma lista válida em visibility para ${entity}.`,
+    ],
+    invalid_state_flag: [
+      (key: string, entity: string) => `Provide a boolean value in ${key} for ${entity}.`,
+      (key: string, entity: string) => `Informe um valor booleano em ${key} para ${entity}.`,
     ],
     feature_support_unavailable: [
       "Could not verify supported features for the selected entity.",

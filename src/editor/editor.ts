@@ -407,6 +407,8 @@ export class MultiEntityTileEditor extends HTMLElement {
       if (name === "entity") return localizedFieldLabel("state_entity", this.#hass, this.#lang);
       if (name === "attribute") return localizedFieldLabel("state_attribute", this.#hass, this.#lang);
       if (name === "label") return getStrings(this.#lang).ui.state_label;
+      if (name === "hide_unknown") return getStrings(this.#lang).ui.state_hide_unknown;
+      if (name === "hide_unavailable") return getStrings(this.#lang).ui.state_hide_unavailable;
       return undefined;
     };
     form.computeHelper = ({ name }) =>
@@ -446,6 +448,8 @@ export class MultiEntityTileEditor extends HTMLElement {
   #updateStateEntry(entry: StateEntry, value: FormDraft) {
     if (!this.#stateEntries.includes(entry)) return;
     const state = entryDraft(value);
+    if (state.hide_unknown === false) delete state.hide_unknown;
+    if (state.hide_unavailable === false) delete state.hide_unavailable;
     if (entry.visibilityEditor) syncVisibilityEditor(entry.visibilityEditor, state);
     const hint = requiredElement(entry.detail, ".hint");
     entry.form.data = state;

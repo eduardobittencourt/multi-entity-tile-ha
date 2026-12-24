@@ -4,6 +4,8 @@ export interface StateObject {
   state: string;
   attributes?: Record<string, unknown>;
   last_changed?: string;
+  last_updated?: string;
+  last_reported?: string;
 }
 export interface HomeAssistant {
   states: Record<string, StateObject>;
@@ -46,6 +48,8 @@ export type StateConfig = {
   attribute?: string;
   label?: string;
   visibility?: VisibilityCondition[];
+  hide_unknown?: boolean;
+  hide_unavailable?: boolean;
 };
 
 type ControlFields = {
@@ -190,7 +194,7 @@ export interface NativeTileConstructor {
 }
 export interface TileRenderer extends NativeTile {
   configure(config: CardConfig, dynamicStates?: boolean): void;
-  setVisibleStates(states: StateConfig[]): void;
+  setVisibleStates(states: StateConfig[], hass?: HomeAssistant): void;
 }
 export interface VisibilityObserver extends HTMLElement {
   hass: HomeAssistant | undefined;
