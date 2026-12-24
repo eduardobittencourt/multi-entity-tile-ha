@@ -74,6 +74,15 @@ export function collectVisibilityMeta(conditions: VisibilityCondition[], fallbac
   return { dependencies: { entityIds: [...entities], hasLocation, trackAllZones }, entity };
 }
 
+const commonHassKeys = [
+  "locale", "language", "localize", "entities", "devices", "areas", "floors", "services", "config", "user",
+  "connected", "themes", "connection",
+];
+
+export function commonHassChanged(previous: HomeAssistant, hass: HomeAssistant) {
+  return commonHassKeys.some((key) => hass[key] !== previous[key]);
+}
+
 export function visibilityEntitiesChanged(dependencies: VisibilityDependencies, previous: HomeAssistant, hass: HomeAssistant) {
   const changed = (id: string) => hass.states[id] !== previous.states[id];
   if (dependencies.entityIds.some(changed)) return true;

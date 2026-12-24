@@ -3054,3 +3054,556 @@ test("editor localizes duplicate button labels in EN and dynamically in pt-BR fo
     pt: { state: "Duplicar estado", control: "Duplicar controle" },
   });
 });
+
+test("editor preview conditions toggle lifecycle follows conditional and value-filtered entries and localizes", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass({ language: "en" });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(structuredClone(detail.config));
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    const toggle = root.querySelector<FixtureElement>(".preview-conditions")!;
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    document.body.append(card);
+    card.preview = true;
+    card.hass = editor.hass;
+
+    // 1. Plain card: toggle stays hidden.
+    editor.setConfig({
+      entity: "light.desk",
+      states: [{ entity: "sensor.progress" }],
+      controls: [{ type: "native", entity: "switch.desk", features: [{ type: "toggle" }] }],
+    });
+    const plainHidden = toggle.hidden;
+
+    // 2. State with hide_unavailable makes toggle visible with EN labels.
+    const filteredStateConfig: CardConfig = {
+      entity: "light.desk",
+      states: [{ entity: "sensor.progress", hide_unavailable: true }],
+    };
+    const unavailableHass = window.makeHass({ language: "en" });
+    unavailableHass.states["sensor.progress"] = { entity_id: "sensor.progress", state: "unavailable" };
+    editor.hass = unavailableHass;
+    card.hass = unavailableHass;
+    editor.setConfig(filteredStateConfig);
+    card.setConfig(filteredStateConfig);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const filteredVisible = !toggle.hidden;
+    const enLabel = toggle.computeLabel({ name: "preview_conditions" });
+    const enHelper = toggle.computeHelper({ name: "preview_conditions" });
+    const unknownLabel = toggle.computeLabel({ name: "other" });
+    const unknownHelper = toggle.computeHelper({ name: "other" });
+
+    // Switch to pt-BR and verify dynamic localization.
+    const ptHass = window.makeHass({ language: "pt-BR" });
+    ptHass.states["sensor.progress"] = { entity_id: "sensor.progress", state: "unavailable" };
+    editor.hass = ptHass;
+    const ptLabel = toggle.computeLabel({ name: "preview_conditions" });
+    const ptHelper = toggle.computeHelper({ name: "preview_conditions" });
+
+    // Turn live preview ON -> card hides unavailable state, no config-changed emitted.
+    const tileStates = () => card.shadowRoot
+      .querySelector<FixtureElement>("multi-entity-tile-renderer")!
+      .renderRoot.querySelectorAll("state-display").length;
+    const statesWhenPreviewOff = tileStates();
+    const publishedBeforeToggle = published.length;
+    toggle.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { preview_conditions: true } } }));
+    const publishedAfterToggle = published.length;
+    const statesWhenPreviewOn = tileStates();
+
+    // Enable hide_state: true via content form -> toggle hides, resets to false and unregisters bridge.
+    const contentForm = root.querySelector<FixtureElement>(".content")!;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...contentForm.data, hide_state: true } },
+    }));
+    const hiddenAfterHideState = toggle.hidden;
+    const dataAfterHideState = toggle.data.preview_conditions;
+    const publishedHasPreviewKey = Object.hasOwn(published.at(-1) ?? {}, "preview_conditions");
+
+    // 3. With hide_state: true AND a conditional control, toggle stays visible.
+    editor.setConfig({
+      entity: "light.desk",
+      hide_state: true,
+      states: [{ entity: "sensor.progress", hide_unavailable: true }],
+      controls: [{
+        type: "native",
+        entity: "switch.desk",
+        features: [{ type: "toggle" }],
+        visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+      }],
+    });
+    const visibleWithControlAndHideState = !toggle.hidden;
+
+    // Removing the only conditional control hides toggle and resets it to false.
+    toggle.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { preview_conditions: true } } }));
+    const activeBeforeRemove = toggle.data.preview_conditions;
+    root.querySelector<FixtureElement>('.entries [data-action="remove"]')!.click();
+    const hiddenAfterRemoveControl = toggle.hidden;
+    const dataAfterRemoveControl = toggle.data.preview_conditions;
+
+    // 4. State with hide_unknown also shows toggle.
+    editor.setConfig({
+      entity: "light.desk",
+      states: [{ entity: "sensor.progress", hide_unknown: true }],
+    });
+    const visibleWithHideUnknown = !toggle.hidden;
+
+    editor.remove();
+    card.remove();
+    return {
+      plainHidden, filteredVisible, enLabel, enHelper, unknownLabel, unknownHelper, ptLabel, ptHelper,
+      publishedDelta: publishedAfterToggle - publishedBeforeToggle, statesWhenPreviewOff, statesWhenPreviewOn,
+      hiddenAfterHideState, dataAfterHideState, publishedHasPreviewKey,
+      visibleWithControlAndHideState, activeBeforeRemove, hiddenAfterRemoveControl, dataAfterRemoveControl,
+      visibleWithHideUnknown,
+    };
+  });
+  assert.deepEqual(result, {
+    plainHidden: true,
+    filteredVisible: true,
+    enLabel: "Preview live conditions",
+    enHelper: "Apply visibility and state filters in preview without changing YAML.",
+    unknownLabel: undefined,
+    unknownHelper: undefined,
+    ptLabel: "Pré-visualizar condições reais",
+    ptHelper: "Aplica visibilidade e filtros de estado na prévia sem alterar o YAML.",
+    publishedDelta: 0,
+    statesWhenPreviewOff: 1,
+    statesWhenPreviewOn: 0,
+    hiddenAfterHideState: true,
+    dataAfterHideState: false,
+    publishedHasPreviewKey: false,
+    visibleWithControlAndHideState: true,
+    activeBeforeRemove: true,
+    hiddenAfterRemoveControl: true,
+    dataAfterRemoveControl: false,
+    visibleWithHideUnknown: true,
+  });
+});
+
+test("live condition preview evaluates matching preview cards safely, syncs edits, isolates other cards and cleans up", async () => {
+  const result = await page.evaluate(async () => {
+    const hass = window.makeHass({ language: "en" });
+    hass.states["sensor.progress"] = { entity_id: "sensor.progress", state: "unavailable" };
+
+    const configA: CardConfig = {
+      entity: "light.desk",
+      features_position: "bottom",
+      states: [
+        { entity: "light.desk" },
+        { entity: "switch.desk", visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }] },
+        { entity: "sensor.progress", hide_unavailable: true },
+      ],
+      controls: [
+        { type: "native", entity: "lock.desk", features: [{ type: "lock-commands" }] },
+        {
+          type: "native",
+          entity: "button.start",
+          features: [{ type: "button" }],
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+      ],
+    };
+    const configB: CardConfig = {
+      entity: "switch.desk",
+      features_position: "bottom",
+      controls: [{
+        type: "native",
+        entity: "button.start",
+        features: [{ type: "button" }],
+        visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+      }],
+    };
+
+    const cardA = document.createElement("multi-entity-tile") as FixtureElement;
+    const cardB = document.createElement("multi-entity-tile") as FixtureElement;
+    cardA.preview = true;
+    cardB.preview = true;
+    document.body.append(cardA, cardB);
+    cardA.setConfig(configA);
+    cardB.setConfig(configB);
+    cardA.hass = hass;
+    cardB.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = hass;
+    editor.setConfig(configA);
+
+    let configChanges = 0;
+    editor.addEventListener("config-changed", ({ detail }) => {
+      configChanges++;
+      cardA.setConfig(structuredClone(detail.config));
+      editor.setConfig(structuredClone(detail.config));
+    });
+
+    let cardUpdates = 0;
+    cardA.addEventListener("card-updated", () => { cardUpdates++; });
+
+    const inspect = (card: FixtureElement) => {
+      const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+      return {
+        inert: tile.inert,
+        rows: card.getGridOptions().rows,
+        controls: (tile._config.features ?? []).map((f) => f.entity),
+        states: [...tile.renderRoot.querySelectorAll<FixtureElement>("state-display")].map((node) => node.stateObj?.entity_id),
+      };
+    };
+
+    const beforeToggleA = inspect(cardA);
+    const beforeToggleB = inspect(cardB);
+
+    // Toggle live preview ON: cardA filters states + controls & updates grid height, stays inert; cardB unaffected.
+    const toggle = editor.shadowRoot.querySelector<FixtureElement>(".preview-conditions")!;
+    toggle.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { preview_conditions: true } } }));
+    const configChangesOnToggle = configChanges;
+    const updatesOnToggle = cardUpdates;
+    const liveOnA = inspect(cardA);
+    const liveOnB = inspect(cardB);
+
+    // Card connected while live preview is already active picks it up immediately on connect.
+    const cardC = document.createElement("multi-entity-tile") as FixtureElement;
+    cardC.preview = true;
+    cardC.setConfig(configA);
+    cardC.hass = hass;
+    document.body.append(cardC);
+    await Promise.resolve();
+    const connectedWhileLiveC = inspect(cardC);
+
+    // Leaving preview mode on cardC unsubscribes cleanly; disconnecting also unsubscribes cleanly.
+    cardC.preview = false;
+    const nonPreviewInertC = cardC.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!.inert;
+    cardC.preview = true;
+    cardC.remove();
+
+    // Editing a state filter while live preview is ON keeps cardA in sync immediately.
+    editor.shadowRoot.querySelectorAll<FixtureElement>('.state-entries [data-action="edit"]')[2]!.click();
+    const stateForm = editor.shadowRoot.querySelector<FixtureElement>(".state-detail ha-form")!;
+    stateForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...stateForm.data, hide_unavailable: false } },
+    }));
+    const afterEditFilterA = inspect(cardA);
+
+    // Toggle OFF restores all controls & states immediately without dispatching config-changed.
+    editor.shadowRoot.querySelector<FixtureElement>(".back-button")!.click();
+    const configChangesBeforeOff = configChanges;
+    const updatesBeforeOff = cardUpdates;
+    toggle.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { preview_conditions: false } } }));
+    const configChangesOnOff = configChanges - configChangesBeforeOff;
+    const updatesOnOff = cardUpdates - updatesBeforeOff;
+    const liveOffA = inspect(cardA);
+
+    // Toggle ON again, then detach editor -> preview card immediately restores all items and toggle resets.
+    toggle.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { preview_conditions: true } } }));
+    const liveAgainA = inspect(cardA);
+    editor.remove();
+    const afterEditorRemoveA = inspect(cardA);
+    const toggleAfterRemove = toggle.data.preview_conditions;
+
+    cardA.remove();
+    cardB.remove();
+    return {
+      beforeToggleA, beforeToggleB, configChangesOnToggle, updatesOnToggle,
+      liveOnA, liveOnB, connectedWhileLiveC, nonPreviewInertC,
+      afterEditFilterA, configChangesOnOff, updatesOnOff, liveOffA,
+      liveAgainA, afterEditorRemoveA, toggleAfterRemove,
+    };
+  });
+  assert.deepEqual(result.beforeToggleA, {
+    inert: true,
+    rows: 3,
+    controls: ["lock.desk", "button.start"],
+    states: ["light.desk", "switch.desk", "sensor.progress"],
+  });
+  assert.deepEqual(result.beforeToggleB.controls, ["button.start"]);
+  assert.equal(result.configChangesOnToggle, 0);
+  assert.equal(result.updatesOnToggle, 1);
+  assert.deepEqual(result.liveOnA, {
+    inert: true,
+    rows: 2,
+    controls: ["lock.desk"],
+    states: ["light.desk"],
+  });
+  assert.deepEqual(result.liveOnB.controls, ["button.start"]);
+  assert.deepEqual(result.connectedWhileLiveC, {
+    inert: true,
+    rows: 2,
+    controls: ["lock.desk"],
+    states: ["light.desk"],
+  });
+  assert.equal(result.nonPreviewInertC, false);
+  assert.deepEqual(result.afterEditFilterA, {
+    inert: true,
+    rows: 2,
+    controls: ["lock.desk"],
+    states: ["light.desk", "sensor.progress"],
+  });
+  assert.equal(result.configChangesOnOff, 0);
+  assert.equal(result.updatesOnOff, 1);
+  assert.deepEqual(result.liveOffA, {
+    inert: true,
+    rows: 3,
+    controls: ["lock.desk", "button.start"],
+    states: ["light.desk", "switch.desk", "sensor.progress"],
+  });
+  assert.deepEqual(result.liveAgainA.controls, ["lock.desk"]);
+  assert.deepEqual(result.afterEditorRemoveA, {
+    inert: true,
+    rows: 3,
+    controls: ["lock.desk", "button.start"],
+    states: ["light.desk", "switch.desk", "sensor.progress"],
+  });
+  assert.equal(result.toggleAfterRemove, false);
+});
+
+test("live hass updates filter strictly across preview card and editor row observers and reconnect cleanly", async () => {
+  const result = await page.evaluate(async () => {
+    let evaluations = 0;
+    const hook = window.installNativeVisibility(([condition], hass) => {
+      evaluations++;
+      const entity = typeof condition.entity_id === "string" ? condition.entity_id : undefined;
+      return Boolean(entity && hass.states[entity]?.state === condition.state);
+    });
+
+    let hass = window.makeHass({ language: "en" });
+    hass.states["sensor.other"] = { entity_id: "sensor.other", state: "1" };
+
+    const config: CardConfig = {
+      entity: "light.desk",
+      states: [
+        { entity: "light.desk" },
+        { entity: "switch.desk", visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }] },
+        { entity: "sensor.progress", hide_unavailable: true },
+      ],
+      controls: [{
+        type: "native",
+        entity: "button.start",
+        features: [{ type: "button" }],
+        visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+      }],
+    };
+
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    card.preview = true;
+    document.body.append(card);
+    card.setConfig(config);
+    card.hass = hass;
+    await customElements.whenDefined("multi-entity-tile-renderer");
+
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = hass;
+    editor.setConfig(config);
+
+    // Enable live condition preview.
+    editor.shadowRoot.querySelector<FixtureElement>(".preview-conditions")!.dispatchEvent(
+      new CustomEvent("value-changed", { detail: { value: { preview_conditions: true } } }),
+    );
+
+    const readBadges = () => ({
+      states: [...editor.shadowRoot.querySelectorAll<FixtureElement>(".state-entries .feature")].map((row) => ({
+        isHidden: row.classList.contains("is-hidden"),
+        badgeVisible: !row.querySelector<FixtureElement>(".hidden-badge")!.hidden,
+      })),
+      controls: [...editor.shadowRoot.querySelectorAll<FixtureElement>(".entries .feature")].map((row) => ({
+        isHidden: row.classList.contains("is-hidden"),
+        badgeVisible: !row.querySelector<FixtureElement>(".hidden-badge")!.hidden,
+      })),
+    });
+
+    const initialBadges = readBadges();
+    const listenersWithBoth = hook.listenerCount;
+
+    // 20 unrelated hass.states changes produce 0 observer evaluations and 0 Tile hassWrites.
+    const tile = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const writesBefore = tile().hassWrites;
+    evaluations = 0;
+    for (let i = 0; i < 20; i++) {
+      hass = { ...hass, states: { ...hass.states, "sensor.other": { entity_id: "sensor.other", state: String(i) } } };
+      card.hass = hass;
+      editor.hass = hass;
+    }
+    const unrelatedEvaluations = evaluations;
+    const unrelatedTileWrites = tile().hassWrites - writesBefore;
+
+    // Changing sensor.progress to unavailable updates both preview card and editor badge with 0 observer evaluations.
+    evaluations = 0;
+    const tileBeforeValueFilter = tile();
+    hass = { ...hass, states: { ...hass.states, "sensor.progress": { entity_id: "sensor.progress", state: "unavailable" } } };
+    card.hass = hass;
+    editor.hass = hass;
+    const valueFilterEvaluations = evaluations;
+    const tileKeptOnStateFilter = tile() === tileBeforeValueFilter;
+    const cardStatesAfterUnavailable = [...tile().renderRoot.querySelectorAll<FixtureElement>("state-display")]
+      .map((node) => node.stateObj?.entity_id);
+    const badgesAfterUnavailable = readBadges();
+
+    // Unlocking lock.desk reveals control in both preview card and editor badge.
+    hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
+    card.hass = hass;
+    editor.hass = hass;
+    const controlsAfterUnlock = (tile()._config.features ?? []).map((f) => f.entity);
+    const badgesAfterUnlock = readBadges();
+
+    // Detaching editor removes its native observers; reconnecting restores them cleanly.
+    editor.remove();
+    const listenersAfterEditorRemove = hook.listenerCount;
+    document.body.append(editor);
+    const listenersAfterEditorReconnect = hook.listenerCount;
+    const badgesAfterReconnect = readBadges();
+
+    editor.remove();
+    card.remove();
+    const listenersAfterAllRemoved = hook.listenerCount;
+
+    return {
+      initialBadges, listenersWithBoth, unrelatedEvaluations, unrelatedTileWrites,
+      valueFilterEvaluations, tileKeptOnStateFilter, cardStatesAfterUnavailable, badgesAfterUnavailable,
+      controlsAfterUnlock, badgesAfterUnlock,
+      listenersAfterEditorRemove, listenersAfterEditorReconnect, badgesAfterReconnect, listenersAfterAllRemoved,
+    };
+  });
+  assert.deepEqual(result.initialBadges, {
+    states: [
+      { isHidden: false, badgeVisible: false },
+      { isHidden: true, badgeVisible: true },
+      { isHidden: false, badgeVisible: false },
+    ],
+    controls: [{ isHidden: true, badgeVisible: true }],
+  });
+  // 2 observers on card + 2 observers on editor.
+  assert.equal(result.listenersWithBoth, 4);
+  assert.equal(result.unrelatedEvaluations, 0);
+  assert.equal(result.unrelatedTileWrites, 0);
+  assert.equal(result.valueFilterEvaluations, 0);
+  assert.equal(result.tileKeptOnStateFilter, true);
+  assert.deepEqual(result.cardStatesAfterUnavailable, ["light.desk"]);
+  assert.deepEqual(result.badgesAfterUnavailable, {
+    states: [
+      { isHidden: false, badgeVisible: false },
+      { isHidden: true, badgeVisible: true },
+      { isHidden: true, badgeVisible: true },
+    ],
+    controls: [{ isHidden: true, badgeVisible: true }],
+  });
+  assert.deepEqual(result.controlsAfterUnlock, ["button.start"]);
+  assert.deepEqual(result.badgesAfterUnlock.controls, [{ isHidden: false, badgeVisible: false }]);
+  assert.equal(result.listenersAfterEditorRemove, 2);
+  assert.equal(result.listenersAfterEditorReconnect, 4);
+  assert.deepEqual(result.badgesAfterReconnect, result.badgesAfterUnlock);
+  assert.equal(result.listenersAfterAllRemoved, 0);
+});
+
+test("editor row hidden badges handle visibility, hide_unknown/unavailable, preserve secondary text, clean up and localize", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    const hass = window.makeHass({ language: "en" });
+    hass.states["sensor.progress"] = { entity_id: "sensor.progress", state: "unknown" };
+    editor.hass = hass;
+    editor.setConfig({
+      entity: "light.desk",
+      states: [
+        { entity: "switch.desk", label: "Lamp", visibility: [{ condition: "state", state: "on" }] },
+        { entity: "sensor.progress", label: "Progress", hide_unknown: true },
+      ],
+      controls: [
+        {
+          type: "native",
+          entity: "button.start",
+          features: [{ type: "button" }],
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+      ],
+    });
+    const root = editor.shadowRoot;
+    const readRows = () => ({
+      states: [...root.querySelectorAll<FixtureElement>(".state-entries .feature")].map((row) => ({
+        secondary: row.querySelector(".secondary")!.textContent,
+        badge: row.querySelector(".hidden-badge")!.textContent,
+        badgeVisible: !row.querySelector<FixtureElement>(".hidden-badge")!.hidden,
+        isHidden: row.classList.contains("is-hidden"),
+      })),
+      controls: [...root.querySelectorAll<FixtureElement>(".entries .feature")].map((row) => ({
+        secondary: row.querySelector(".secondary")!.textContent,
+        badge: row.querySelector(".hidden-badge")!.textContent,
+        badgeVisible: !row.querySelector<FixtureElement>(".hidden-badge")!.hidden,
+        isHidden: row.classList.contains("is-hidden"),
+      })),
+      observers: root.querySelectorAll("multi-entity-tile-visibility").length,
+    });
+
+    const initialEn = readRows();
+
+    // Changing only the state label reuses the existing visibility observer node.
+    const observerBeforeLabelEdit = root.querySelectorAll("multi-entity-tile-visibility")[0];
+    root.querySelectorAll<FixtureElement>('.state-entries [data-action="edit"]')[0]!.click();
+    const stateForm = root.querySelector<FixtureElement>(".state-detail ha-form")!;
+    stateForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...stateForm.data, label: "Desk lamp" } },
+    }));
+    const observerReused = root.querySelectorAll("multi-entity-tile-visibility")[0] === observerBeforeLabelEdit;
+
+    // Localize dynamically to pt-BR.
+    const ptHass = window.makeHass({ language: "pt-BR" });
+    ptHass.states["sensor.progress"] = { entity_id: "sensor.progress", state: "unknown" };
+    editor.hass = ptHass;
+    const localizedPt = readRows();
+
+    // Clearing hass hides badges cleanly; restoring hass restores them.
+    editor.hass = undefined;
+    const withoutHass = readRows();
+    editor.hass = hass;
+    const restoredHass = readRows();
+
+    // Clearing visibility via visibility editor removes observer and hides badge.
+    root.querySelector<FixtureElement>(".state-detail .visibility")!.shadowRoot!.querySelector<FixtureElement>("button")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    root.querySelector<FixtureElement>(".state-detail hui-card-visibility-editor")!.dispatchEvent(
+      new CustomEvent("value-changed", { detail: { value: { visibility: [] } } }),
+    );
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    const afterClearStateVisibility = readRows();
+
+    // Removing conditional control row cleans up its observer immediately.
+    root.querySelector<FixtureElement>('.entries [data-action="remove"]')!.click();
+    const afterRemoveControl = readRows();
+
+    editor.remove();
+    return {
+      initialEn, observerReused, localizedPt, withoutHass, restoredHass,
+      afterClearStateVisibility, afterRemoveControl,
+    };
+  });
+
+  assert.deepEqual(result.initialEn, {
+    states: [
+      { secondary: "Lamp · Conditional", badge: "Hidden now", badgeVisible: true, isHidden: true },
+      { secondary: "Progress", badge: "Hidden now", badgeVisible: true, isHidden: true },
+    ],
+    controls: [
+      { secondary: "button · Conditional", badge: "Hidden now", badgeVisible: true, isHidden: true },
+    ],
+    observers: 2,
+  });
+  assert.equal(result.observerReused, true);
+  assert.deepEqual(result.localizedPt.states[0], {
+    secondary: "Desk lamp · Condicional",
+    badge: "Oculto agora",
+    badgeVisible: true,
+    isHidden: true,
+  });
+  assert.equal(result.localizedPt.controls[0]?.badge, "Oculto agora");
+  assert.equal(result.withoutHass.states.every((s) => !s.badgeVisible && !s.isHidden), true);
+  assert.equal(result.withoutHass.controls[0]?.badgeVisible, false);
+  assert.equal(result.restoredHass.states.every((s) => s.badgeVisible && s.isHidden), true);
+  assert.equal(result.afterClearStateVisibility.states[0]?.badgeVisible, false);
+  assert.equal(result.afterClearStateVisibility.states[0]?.isHidden, false);
+  assert.equal(result.afterClearStateVisibility.observers, 1);
+  assert.equal(result.afterRemoveControl.observers, 0);
+});

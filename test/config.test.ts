@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { featurePosition, isStateValueHidden, sameConfig, validateControl, validateState } from "../src/config.ts";
 import { localizedFieldHelper, localizedFieldLabel } from "../src/localization.ts";
+import {
+  isLiveConditionPreview, setLiveConditionPreview, subscribeLiveConditionPreview,
+} from "../src/runtime/preview-conditions.ts";
 import { collectVisibilityMeta } from "../src/visibility/dependencies.ts";
 
 test("legacy buttons accept only supported domains, including when the button type is implicit", () => {
@@ -161,4 +164,92 @@ test("isStateValueHidden evaluates displayed values and preserves valid attribut
   }
   assert.equal(isStateValueHidden({ attribute: "toString", hide_unavailable: true }, { ...unavailable, attributes: {} }), true);
   assert.equal(isStateValueHidden({ attribute: "brightness", hide_unavailable: true, hide_unknown: true }, { ...normal, attributes: {} }), false);
+});
+
+test("live condition preview bridge tracks owners by snapshot, notifies only on changes and unsubscribes idempotently", () => {
+  const ownerA = {};
+  const ownerB = {};
+  const configA = {
+    entity: "light.desk",
+    states: [{ entity: "sensor.temp", hide_unavailable: true }],
+  };
+  const configB = {
+    entity: "switch.fan",
+    controls: [{ type: "toggle" as const, entity: "switch.fan", visibility: [{ condition: "state", state: "on" }] }],
+  };
+
+  let calls = 0;
+  let selfUnsubCalls = 0;
+  const unsubscribe = subscribeLiveConditionPreview(() => { calls++; });
+  let unsubSelf: () => void = () => {};
+  unsubSelf = subscribeLiveConditionPreview(() => {
+    selfUnsubCalls++;
+    unsubSelf();
+  });
+
+  try {
+    assert.equal(isLiveConditionPreview(undefined), false);
+    assert.equal(isLiveConditionPreview(configA), false);
+
+    // Unregistering an absent owner does not notify.
+    setLiveConditionPreview(ownerA, undefined);
+    assert.equal(calls, 0);
+
+    // Registering ownerA notifies both listeners; self-unsubscribing listener does not skip sibling.
+    setLiveConditionPreview(ownerA, configA);
+    assert.equal(calls, 1);
+    assert.equal(selfUnsubCalls, 1);
+    assert.equal(isLiveConditionPreview(configA), true);
+    assert.equal(isLiveConditionPreview({ ...configA, name: undefined }), true);
+    assert.equal(isLiveConditionPreview(configB), false);
+
+    // Re-registering an equivalent config does not notify again.
+    setLiveConditionPreview(ownerA, structuredClone(configA));
+    assert.equal(calls, 1);
+
+    // Registering a distinct config clones the snapshot so later caller mutations do not affect it.
+    const mutable = {
+      entity: "light.desk",
+      name: "Mutable",
+      states: [{ entity: "sensor.temp", hide_unavailable: true }],
+    };
+    const expectedSnapshot = structuredClone(mutable);
+    setLiveConditionPreview(ownerA, mutable);
+    assert.equal(calls, 2);
+    mutable.entity = "light.mutated";
+    mutable.states[0]!.entity = "sensor.mutated";
+    assert.equal(isLiveConditionPreview(expectedSnapshot), true);
+    assert.equal(isLiveConditionPreview(mutable), false);
+
+    // Updating ownerA to a different config notifies once.
+    const updatedA = { ...configA, name: "Desk" };
+    setLiveConditionPreview(ownerA, updatedA);
+    assert.equal(calls, 3);
+    assert.equal(isLiveConditionPreview(expectedSnapshot), false);
+    assert.equal(isLiveConditionPreview(updatedA), true);
+
+    // Registering ownerB keeps both active; removing ownerA leaves ownerB active.
+    setLiveConditionPreview(ownerB, configB);
+    assert.equal(calls, 4);
+    assert.equal(isLiveConditionPreview(updatedA), true);
+    assert.equal(isLiveConditionPreview(configB), true);
+
+    setLiveConditionPreview(ownerA, undefined);
+    assert.equal(calls, 5);
+    assert.equal(isLiveConditionPreview(updatedA), false);
+    assert.equal(isLiveConditionPreview(configB), true);
+
+    // Unsubscribing is idempotent and stops further notifications.
+    unsubscribe();
+    unsubscribe();
+    setLiveConditionPreview(ownerB, undefined);
+    assert.equal(calls, 5);
+    assert.equal(selfUnsubCalls, 1);
+    assert.equal(isLiveConditionPreview(configB), false);
+  } finally {
+    unsubscribe();
+    unsubSelf();
+    setLiveConditionPreview(ownerA, undefined);
+    setLiveConditionPreview(ownerB, undefined);
+  }
 });

@@ -27,7 +27,8 @@
   optional per-state `hide_unknown` and `hide_unavailable` filters. The card
   adjusts its height as controls appear and disappear.
 - Visual editor with entity pickers, native feature configuration, entry
-  duplication, drag-and-drop and keyboard reordering, and English (`en`) /
+  duplication, drag-and-drop and keyboard reordering, live hidden-entry
+  indicators, session-only live condition preview, and English (`en`) /
   Brazilian Portuguese (`pt-BR`) localization.
 - Zero runtime dependencies: install a single prebuilt JavaScript module with
   selective `hass` update filtering.
@@ -108,9 +109,11 @@ electric car, solar and battery setup, and air purifier.
 - Legacy control types (`button`, `toggle`, `action`, `more-info`) remain
   supported for existing cards, while new controls created in the visual editor
   use native Tile features.
-- Editor preview ignores `visibility` conditions and `hide_unknown` /
-  `hide_unavailable` filters on individual states and controls. The card-level
-  `hide_state` setting still hides the state line.
+- Editor preview shows all configured states and controls by default so you can
+  inspect and edit them; enable the session-only **Preview live conditions**
+  toggle in the visual editor to evaluate `visibility` conditions and
+  `hide_unknown` / `hide_unavailable` filters in preview without modifying
+  YAML. The card-level `hide_state` setting still hides the state line.
 
 ## Support and security
 

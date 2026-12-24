@@ -67,6 +67,12 @@ const localeTable = {
       (count: number) => `Visibilidade (${count} ${count === 1 ? "condição" : "condições"})`,
     ],
     conditional: ["Conditional", "Condicional"],
+    hidden_now: ["Hidden now", "Oculto agora"],
+    preview_conditions: ["Preview live conditions", "Pré-visualizar condições reais"],
+    preview_conditions_helper: [
+      "Apply visibility and state filters in preview without changing YAML.",
+      "Aplica visibilidade e filtros de estado na prévia sem alterar o YAML.",
+    ],
     remove: ["Remove", "Remover"],
     tile_features: ["Tile features", "Recursos do Tile"],
   },

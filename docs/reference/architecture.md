@@ -15,9 +15,10 @@ runtime imports from the entry point.
 | `config.ts` | Saved YAML and editor validation, state value filtering (`hide_unknown` / `hide_unavailable`), configuration comparison and feature placement defaults. |
 | `runtime/tile-renderer.ts` | Native Tile subclass, state displays and layout hooks. |
 | `runtime/feature.ts` | Feature wrapper, legacy controls and pending service calls. |
+| `runtime/preview-conditions.ts` | Session-only bridge coordinating the visual editor's live condition preview toggle with matching preview cards. |
 | `visibility/dependencies.ts` | Condition references, location cache and dependency checks. |
 | `visibility/observer.ts` | Native conditional mixin, fallback evaluator and media query listeners. |
-| `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation and feature support checks. |
+| `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation, feature support checks, live row hidden indicators and session-only preview toggle. |
 | `editor/schema.ts` and `editor/templates.ts` | Form schemas and data, static markup and template element lookup. |
 | `localization.ts` | English and Brazilian Portuguese strings and Home Assistant label lookups. |
 | `types.ts` | Configuration, editor and Home Assistant frontend contracts. |
@@ -117,3 +118,20 @@ When the visible controls change, the card remounts the Tile so native
 feature slots bind to the correct entities. If the grid dimensions change,
 the card dispatches `card-updated` so Lovelace Sections recalculates card
 height.
+
+## Live preview bridge and editor row indicators
+
+`runtime/preview-conditions.ts` holds an in-memory map of active editors that
+have enabled **Preview live conditions**, keyed by editor instance and storing
+a cloned `CardConfig` snapshot. Preview cards (`preview = true`) subscribe only
+while connected and unsubscribe on disconnect or when leaving preview mode.
+When a preview card's configuration matches an active editor snapshot via
+`sameConfig`, it evaluates `visibility` conditions and `hide_unknown` /
+`hide_unavailable` filters live while keeping the inner Tile `inert`.
+
+Independently of the preview toggle, `MultiEntityTileEditor` mounts hidden
+`multi-entity-tile-visibility` observers for rows with `visibility` conditions
+(keyed by resolved entity context and condition list) and evaluates
+`isStateValueHidden` for value-filtered state rows, forwarding `hass` updates
+only when shared context or tracked dependencies change. All row observers and
+bridge registrations are cleared when the editor disconnects.

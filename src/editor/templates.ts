@@ -54,6 +54,7 @@ export function createEditorTemplates() {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: var(--ha-space-2, 8px);
       flex-grow: 1;
       min-width: 0;
       padding-block: 4px;
@@ -63,6 +64,19 @@ export function createEditorTemplates() {
       flex-direction: column;
       min-width: 0;
       overflow-wrap: anywhere;
+    }
+    .feature.is-hidden .feature-text {
+      opacity: 0.65;
+    }
+    .hidden-badge {
+      flex-shrink: 0;
+      font-size: var(--ha-font-size-xs, 0.75rem);
+      line-height: 1.2;
+      color: var(--secondary-text-color);
+      border: 1px solid var(--divider-color, rgba(0, 0, 0, 0.12));
+      border-radius: var(--ha-border-radius-pill, 9999px);
+      padding: 2px 8px;
+      white-space: nowrap;
     }
     .secondary {
       font-size: var(--ha-font-size-s, 0.875rem);
@@ -130,6 +144,7 @@ export function createEditorTemplates() {
         <ha-form class="features-form" hidden></ha-form>
       </div>
     </ha-expansion-panel>
+    <ha-form class="preview-conditions" hidden></ha-form>
   </div>
   <div class="sub-view" hidden>
     <div class="sub-header">
@@ -153,6 +168,7 @@ export function createEditorTemplates() {
         <span class="feature-title"></span>
         <span class="secondary"></span>
       </div>
+      <span class="hidden-badge" hidden></span>
     </div>
     <ha-icon-button class="edit-icon" data-action="edit">
       <ha-icon icon="mdi:pencil" aria-hidden="true"></ha-icon>
