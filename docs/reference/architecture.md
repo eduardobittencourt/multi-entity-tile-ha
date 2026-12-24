@@ -32,7 +32,7 @@ validates again before emitting `config-changed`.
 
 ## Distribution and custom elements
 
-`npm run build` bundles the card with esbuild into the tracked,
+`npm run build` uses esbuild to tree-shake and minify the tracked,
 self-contained `multi-entity-tile.js`. Type-only imports disappear from this
 artifact, which has no runtime imports or dependencies and retains the HACS
 filename and resource URL. Source maps are generated locally for coverage and

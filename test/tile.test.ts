@@ -2,6 +2,7 @@ import type { FixtureElement, FixtureConstructor } from "./types.ts";
 import type { CardConfig, FeatureConfig, VisibilityCondition } from "../src/types.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { dirname, relative, resolve } from "node:path";
 import { after, before, beforeEach, afterEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { Browser, Page } from "playwright";
@@ -9,8 +10,8 @@ import { chromium } from "playwright";
 import { CoverageCollector } from "./coverage.ts";
 
 const fixture = fileURLToPath(new URL("../.build/tile-fixture.js", import.meta.url));
-const modulePath = fileURLToPath(new URL("../multi-entity-tile.js", import.meta.url));
 const coveragePath = process.env.COVERAGE_LCOV;
+const modulePath = fileURLToPath(new URL(coveragePath ? "../.build/coverage.js" : "../multi-entity-tile.js", import.meta.url));
 const coverage = coveragePath ? new CoverageCollector(modulePath) : undefined;
 let browser: Browser;
 let page: Page;
@@ -24,7 +25,8 @@ after(async () => {
   const report = await readFile(coveragePath, "utf8");
   const reported = [...report.matchAll(/^SF:(.+)$/gm)].map((match) => match[1]);
   assert.ok(map.sources.length > 1, "Expected a multi-module card build");
-  assert.deepEqual(reported.sort(), map.sources.sort());
+  const expected = map.sources.map((source) => relative(process.cwd(), resolve(dirname(modulePath), source)).replaceAll("\\", "/"));
+  assert.deepEqual(reported.sort(), expected.sort());
 });
 beforeEach(async () => {
   page = await browser.newPage();
@@ -308,7 +310,8 @@ test("the position picker round-trips to the native layout and remembers inline 
     const bottom = layout();
     change(picker, { features_position: "inline" });
     const inline = layout();
-    const { features_position, ...contentValue } = content.data;
+    const contentValue = { ...content.data };
+    delete contentValue.features_position;
     const initialContentLayout = contentValue.content_layout;
     change(content, { ...contentValue, content_layout: "vertical" });
     const vertical = layout();

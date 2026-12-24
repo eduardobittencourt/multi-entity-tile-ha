@@ -19,7 +19,7 @@ export class CoverageCollector {
   }
 
   async writeLcov(outputPath: string) {
-    if (!this.#entries.length) throw new Error("No coverage collected for the distribution artifact.");
+    if (!this.#entries.length) throw new Error("No coverage collected for the card bundle.");
     const files = new Map<string, Map<number, number>>();
     for (const entry of this.#entries) {
       const converter = v8ToIstanbul(this.#sourcePath, 0, {

@@ -3,20 +3,28 @@
 [Documentation index](../README.md)
 
 `.github/workflows/validate.yml` defines HACS plugin validation (`HACS`),
-strict TypeScript and generated-artifact checks, Playwright regression tests with LCOV coverage (`Tests`), and SonarQube Cloud
-analysis (`SonarQube scan`). `.github/workflows/codeql.yml` analyzes JavaScript/TypeScript
+lint, strict TypeScript and generated-artifact checks, synthetic update
+benchmarks, and regression tests with LCOV coverage (`Tests`). The workflow
+also runs SonarQube Cloud analysis (`SonarQube scan`).
+`.github/workflows/codeql.yml` analyzes JavaScript/TypeScript
 and GitHub Actions with `security-extended` queries.
 
 Use the workflow files and `package.json` as the authoritative source for pinned
 action SHAs, Node version, and check names.
+
+The `Tests` job posts raw and gzip bundle sizes to the job summary. Size
+measurements are informational. The update benchmark fails the job if
+observed work differs from the expected operation counts. See
+[development and testing](testing.md#bundle-size-and-update-counts) for local
+reproduction.
 
 ## Security boundaries in CI
 
 - All third-party GitHub Actions are pinned to full commit SHAs and restricted
   by the repository's Actions allowlist with SHA pinning enforced.
 - Dependency installation uses `npm ci --ignore-scripts` so package lifecycle
-  scripts do not execute during CI installation. The build uses the locked
-  platform-specific esbuild package directly.
+  scripts do not execute during CI installation. The build and lint steps
+  use the locked platform-specific esbuild and Oxlint packages.
 - Workflows declare `permissions: contents: read` at the top level and pass
   `persist-credentials: false` to `actions/checkout`.
 - `SONAR_TOKEN` is stored as a GitHub repository secret and is never exposed to
@@ -63,5 +71,6 @@ and `coverage/lcov.info` produced by `npm run test:coverage`. The scanner uses
 `-Dsonar.qualitygate.wait=true` so rejected quality gates fail the job.
 
 Static analysis targets `src/` and the TypeScript build tools. The generated
-root JavaScript is excluded to avoid duplicate findings. Browser coverage maps
-the distributed bundle back to TypeScript before the SonarQube scan.
+root JavaScript is excluded to avoid duplicate findings. CI tests the
+minified artifact, then maps browser coverage from the unminified build to
+`src/` and combines it with Node coverage for `scripts/` before the scan.
