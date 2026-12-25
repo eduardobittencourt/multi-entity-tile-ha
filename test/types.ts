@@ -4,7 +4,7 @@ import type { CardConfig, HAElement, HomeAssistant, FeatureLayout, FormSchema, V
 export interface FixtureSchema extends FormSchema {
   schema: FixtureSchema[];
   selector: Record<string, unknown> & {
-    select: { options: { label: string; disabled?: boolean }[] };
+    select: { mode?: string; options: { label: string; value?: string; disabled?: boolean }[] };
     ui_action: { default_action: string };
   };
 }
@@ -16,6 +16,7 @@ export interface FixtureElement extends HAElement {
   hassWrites: number;
   preview: boolean;
   _featureLayout(config: CardConfig): FeatureLayout;
+  _featureRows(config: CardConfig): number;
   willUpdate(): void;
   updated(): void;
   _conditionsVisible(): boolean;

@@ -1,11 +1,11 @@
 import type {
   CardConfig, HomeAssistant, NativeTileConstructor, TileRenderer, StateConfig,
 } from "./types.ts";
-import { validateConfig, sameConfig, featurePosition, isStateValueHidden } from "./config.ts";
+import { validateConfig, sameConfig, featurePosition, featureColumns, isStateValueHidden } from "./config.ts";
 import { MultiEntityTileEditor } from "./editor/editor.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
 import { isLiveConditionPreview, subscribeLiveConditionPreview } from "./runtime/preview-conditions.ts";
-import { inlineColumns, registerTileRenderer } from "./runtime/tile-renderer.ts";
+import { registerTileRenderer } from "./runtime/tile-renderer.ts";
 import { tag, rendererTag, editorTag } from "./tags.ts";
 import { commonHassChanged } from "./visibility/dependencies.ts";
 import { ConditionPool } from "./visibility/pool.ts";
@@ -259,8 +259,10 @@ class MultiEntityTile extends HTMLElement {
     const inline = featurePosition(config) === "inline";
     const features = (config?.features?.length ?? 0) + (config?.controls ?? []).reduce(
       (total, control) => total + (control.type === "native" ? control.features.length : 1), 0);
-    const below = inline ? Math.ceil(Math.max(0, features - 1) / inlineColumns) : features;
-    const height = 1 + Number(!!config?.vertical) + below;
+    const belowCount = inline ? Math.max(0, features - 1) : features;
+    const columns = featureColumns(config, belowCount, inline);
+    const belowRows = Math.ceil(belowCount / Math.max(columns, 1));
+    const height = 1 + Number(!!config?.vertical) + belowRows;
     return { columns: 6, rows: height, min_columns: config?.vertical ? 3 :
       inline && features ? 12 : 6, min_rows: height };
   }

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { featurePosition, isStateValueHidden, sameConfig, validateControl, validateState } from "../src/config.ts";
+import {
+  featureColumns, featurePosition, isStateValueHidden, sameConfig, validateConfig, validateControl, validateState,
+} from "../src/config.ts";
 import {
   collectCardEntityRefs, collectEntryEntityRefs, collectVisibilityEntityRefs,
   missingEntities, trackedEntitiesExistenceChanged,
@@ -47,6 +49,59 @@ test("vertical layout overrides the saved feature position without changing it",
   const vertical = { ...card, features_position: "inline", vertical: true };
   assert.equal(featurePosition(vertical), "bottom");
   assert.equal(vertical.features_position, "inline");
+});
+
+test("features_columns validation accepts integers 1..4 or undefined and rejects invalid values in EN and pt-BR", () => {
+  assert.doesNotThrow(() => validateConfig({ entity: "light.desk" }, "en"));
+  for (const columns of [1, 2, 3, 4] as const) {
+    assert.doesNotThrow(() => validateConfig({ entity: "light.desk", features_columns: columns }, "en"));
+    assert.doesNotThrow(() => validateConfig({ entity: "light.desk", features_columns: columns }, "pt-BR"));
+  }
+  for (const invalid of ["2", "auto", "", 2.5, 0, -1, 5, Number.NaN, Number.POSITIVE_INFINITY, null, true, false, {}, []]) {
+    assert.throws(
+      () => validateConfig({ entity: "light.desk", features_columns: invalid }, "en"),
+      /1 to 4.*features_columns/,
+    );
+    assert.throws(
+      () => validateConfig({ entity: "light.desk", features_columns: invalid }, "pt-BR"),
+      /1 a 4.*features_columns/,
+    );
+  }
+});
+
+test("featureColumns calculates automatic defaults and explicit limits across inline, bottom, and vertical layouts", () => {
+  const inlineCard = { entity: "light.desk", controls: [{ entity: "button.start" }] };
+  const bottomCard = { ...inlineCard, features_position: "bottom" };
+  const verticalCard = { ...inlineCard, features_position: "inline", vertical: true };
+
+  // Zero or negative below count always returns 0.
+  assert.equal(featureColumns(inlineCard, 0), 0);
+  assert.equal(featureColumns({ ...bottomCard, features_columns: 4 }, 0), 0);
+  assert.equal(featureColumns({ ...verticalCard, features_columns: 2 }, -1), 0);
+
+  // Automatic (omitted): inline caps at 3 (shrinking to belowCount), bottom/vertical always use 1.
+  assert.equal(featureColumns(inlineCard, 1), 1);
+  assert.equal(featureColumns(inlineCard, 2), 2);
+  assert.equal(featureColumns(inlineCard, 3), 3);
+  assert.equal(featureColumns(inlineCard, 4), 3);
+  assert.equal(featureColumns(bottomCard, 4), 1);
+  assert.equal(featureColumns(verticalCard, 4), 1);
+  assert.equal(featureColumns(undefined, 3, true), 3);
+  assert.equal(featureColumns(undefined, 3, false), 1);
+
+  // Explicit 1..4 applies in inline, bottom, and vertical layouts and shrinks to visible below count.
+  for (const base of [inlineCard, bottomCard, verticalCard]) {
+    assert.equal(featureColumns({ ...base, features_columns: 1 }, 4), 1);
+    assert.equal(featureColumns({ ...base, features_columns: 2 }, 1), 1);
+    assert.equal(featureColumns({ ...base, features_columns: 2 }, 2), 2);
+    assert.equal(featureColumns({ ...base, features_columns: 2 }, 4), 2);
+    assert.equal(featureColumns({ ...base, features_columns: 3 }, 2), 2);
+    assert.equal(featureColumns({ ...base, features_columns: 3 }, 3), 3);
+    assert.equal(featureColumns({ ...base, features_columns: 3 }, 5), 3);
+    assert.equal(featureColumns({ ...base, features_columns: 4 }, 2), 2);
+    assert.equal(featureColumns({ ...base, features_columns: 4 }, 4), 4);
+    assert.equal(featureColumns({ ...base, features_columns: 4 }, 6), 4);
+  }
 });
 
 test("visibility dependencies distinguish native references from literal states and numeric thresholds", () => {

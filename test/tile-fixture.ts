@@ -124,9 +124,19 @@ customElements.define("hui-tile-card", class extends HTMLElement {
   }
 
   getGridOptions() {
-    const { below, columns } = this._featureLayout(this._config ?? { entity: "" });
-    const rows = 1 + Math.ceil(below.length / Math.max(columns, 1));
-    return { columns: 6, rows, min_columns: this._config?.features?.length ? 12 : 6, min_rows: rows };
+    const config = this._config ?? { entity: "" };
+    const rows = 1 + Number(!!config.vertical) + this._featureRows(config);
+    return {
+      columns: 6,
+      rows,
+      min_columns: config.vertical ? 3 : config.features_position === "inline" && config.features?.length ? 12 : 6,
+      min_rows: rows,
+    };
+  }
+
+  _featureRows(config: CardConfig) {
+    const { below, columns } = this._featureLayout(config);
+    return Math.ceil(below.length / Math.max(columns, 1));
   }
 
   _featureLayout(config: CardConfig) {
