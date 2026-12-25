@@ -1,8 +1,12 @@
 import { validColor, validRule } from "./state-colors.ts";
-import type { CardConfig, ControlConfig, ControlDraft, ControlKind, Language, StateConfig, StateObject } from "./types.ts";
+import type { CardConfig, ControlConfig, ControlDraft, ControlKind, FeatureColumns, Language, StateConfig, StateObject } from "./types.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
 
+export const inlineColumns = 3;
+export const maxFeatureColumns = 4;
 export const isEntityId = (value: unknown): value is string => typeof value === "string" && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
+export const isFeatureColumns = (value: unknown): value is FeatureColumns =>
+  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= maxFeatureColumns;
 export const entityDomain = (entity: string) => entity.substring(0, entity.indexOf("."));
 export const pressServices: ReadonlyMap<string, string> = new Map([
   ["button", "press"],
@@ -97,6 +101,9 @@ export function validateConfig(config: unknown, lang = resolveLanguage()): asser
       config.features.some((feature) => typeof feature?.type !== "string" || !feature.type.trim()))) {
     throw new Error(errors.invalid_features);
   }
+  if (config.features_columns !== undefined && !isFeatureColumns(config.features_columns)) {
+    throw new Error(errors.invalid_features_columns);
+  }
   for (const state of config.states ?? []) validateState(state, lang);
   for (const control of config.controls ?? []) validateControl(control, lang);
 }
@@ -139,4 +146,14 @@ export function sameConfig(previous: unknown, next: unknown): boolean {
 export function featurePosition(config?: CardConfig) {
   if (config?.vertical) return "bottom";
   return config?.features_position ?? (config?.controls?.length ? "inline" : "bottom");
+}
+
+export function featureColumns(
+  config: CardConfig | undefined,
+  belowCount: number,
+  inline = featurePosition(config) === "inline",
+): number {
+  if (belowCount <= 0) return 0;
+  if (config?.features_columns !== undefined) return Math.min(config.features_columns, belowCount);
+  return inline ? Math.min(inlineColumns, belowCount) : 1;
 }

@@ -19,6 +19,7 @@
 | `tap_action`, `hold_action`, `double_tap_action`, `icon_tap_action`, `icon_hold_action`, `icon_double_tap_action` | Native Home Assistant interaction actions, configurable in the **Interactions** panel. |
 | `vertical` | Switches the Tile card to vertical layout and places all features below the header. |
 | `features_position` | Native Tile option (`inline` or `bottom`). Defaults to `inline` when `controls` are configured and `vertical` is false. |
+| `features_columns` | Optional integer `1`–`4` setting the maximum number of control columns per row below the header (applies in `inline`, `bottom`, and `vertical` layouts, shrinking to the visible count when fewer controls are shown). When omitted (**Automatic**), uses up to 3 columns below the header in `inline` mode and 1 column in `bottom` and `vertical` layouts. |
 
 Additional native Tile options (such as card-level `features`) are passed
 through to the underlying Tile card.
@@ -97,10 +98,16 @@ original and open the copy for editing.
 - Drag a control group by its handle to reorder it, or focus the handle and
   press the **Up** / **Down** arrow keys.
 - With **Features position** set to **Inline**, the first visible feature sits
-  beside the header and the remaining features render below in rows of up to
-  three columns. A single feature on the final row stretches across the full width.
-- **Bottom** stacks all features below the header, one per row. The vertical
-  layout always uses this placement.
+  beside the header and the remaining features render below. **Bottom** places
+  all features below the header, and the vertical layout always uses this
+  placement.
+- Use **Control columns** (`features_columns`) to choose **Automatic** (default)
+  or `1`–`4` columns per row for controls below the header in any layout
+  (`inline`, `bottom`, or `vertical`). Automatic uses up to 3 columns below the
+  header in **Inline** mode and 1 column in **Bottom** and vertical layouts.
+  When fewer visible controls exist than the configured column count, the grid
+  shrinks to the visible count so controls span the full width. Native Tile
+  grid behavior applies to partially filled final rows.
 - When swapping a control to an entity that does not support one or more
   configured features, the editor keeps the previously published control active
   until you remove the incompatible features and have at least one valid feature.

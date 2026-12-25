@@ -15,7 +15,7 @@ runtime imports from the entry point.
 | `state-colors.ts` | Palette validation, raw value comparisons and CSS color resolution. |
 | `editor/state-colors.ts` | Lazy color and rule editor for each displayed state, including Home Assistant condition rules and active-rule indicators. |
 | `editor/visibility-loader.ts` | Shared lazy loader for Home Assistant's `hui-card-visibility-editor`. |
-| `config.ts` | Saved YAML and editor validation, state value filtering (`hide_unknown` / `hide_unavailable`), configuration comparison and feature placement defaults. |
+| `config.ts` | Saved YAML and editor validation, state value filtering (`hide_unknown` / `hide_unavailable`), configuration comparison, feature placement defaults and column calculation. |
 | `runtime/tile-renderer.ts` | Native Tile subclass, state displays and layout hooks. |
 | `runtime/feature.ts` | Feature wrapper, legacy controls and pending service calls. |
 | `runtime/preview-conditions.ts` | Session-only bridge coordinating the visual editor's live condition preview toggle with matching preview cards. |
@@ -50,8 +50,8 @@ are not required by Home Assistant. The card registers five custom elements.
 - `multi-entity-tile-renderer` (`createTileRenderer`): subclass adapter around
   Home Assistant's `hui-tile-card`. Translates multi-entity sources into a
   native Tile configuration, renders alternate `state-display` lists when
-  needed, and adjusts the native feature grid to up to three columns below an
-  inline feature.
+  needed, and adjusts the native feature grid to the configured column count
+  (`1`–`4`, or up to three columns below an inline feature by default).
 - `multi-entity-tile-feature` (`MultiEntityFeature`): feature wrapper mounted
   by the Tile's `hui-card-features` container. Delegates native features to
   `hui-card-feature` with an explicit `{ entity_id }` context, or renders

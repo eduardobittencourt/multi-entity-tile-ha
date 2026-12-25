@@ -1,14 +1,14 @@
 import { attachColors } from "./state-colors.ts";
 import type {
-  CardConfig, HomeAssistant, FeatureConfig, HAElement, EditorEntry, FormDraft, StateConfig,
+  CardConfig, HomeAssistant, FeatureConfig, FeatureColumns, HAElement, EditorEntry, FormDraft, StateConfig,
   ControlConfig, ControlDraft, ControlKind, NativeControl, StateEntry, ControlEntry,
 } from "../types.ts";
 import {
-  isEntityId, isStateValueHidden, nativeFeatureType, validateState, validateConfig, validateControl, sameConfig,
+  isEntityId, isFeatureColumns, isStateValueHidden, nativeFeatureType, validateState, validateConfig, validateControl, sameConfig,
   featurePosition,
 } from "../config.ts";
 import {
-  layoutSelector, contentLayout, contentFormData, interactionKeys, interactionsFormData,
+  layoutSelector, featuresColumnsSelector, contentLayout, contentFormData, interactionKeys, interactionsFormData,
   contentSchema, interactionsSchema, stateSchema, controlSchema,
 } from "./schema.ts";
 import { requiredElement, createEditorTemplates } from "./templates.ts";
@@ -96,6 +96,12 @@ function moveListEntry(entries: EditorEntry[], from: number, to: number) {
   if (to < from) target.row.before(entry.row);
   else target.row.after(entry.row);
   return true;
+}
+
+function parseFeatureColumns(value: unknown): FeatureColumns | undefined | null {
+  if (value === undefined || value === "" || value === "auto") return undefined;
+  const parsed = typeof value === "string" && /^[1-4]$/.test(value) ? Number(value) : value;
+  return isFeatureColumns(parsed) ? parsed : null;
 }
 
 let editorTemplates: ReturnType<typeof createEditorTemplates> | undefined;
@@ -187,6 +193,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       }
       config.controls = this.#config.controls;
       config.features_position = this.#config.features_position;
+      config.features_columns = this.#config.features_columns;
       this.#contentDraft = config;
       this.#publish(config);
     });
@@ -204,19 +211,19 @@ export class MultiEntityTileEditor extends HTMLElement {
       this.#publish(next, { preserveFormDraft: !this.#hint.hidden });
     });
     this.#featuresForm.computeLabel = ({ name }) =>
-      name === "features_position" ? localizedFieldLabel(name, this.#hass, this.#lang) : undefined;
-    this.#featuresForm.computeHelper = ({ name }) =>
-      name === "features_position" && this.#config?.vertical
-        ? localizeHa(this.#hass, "ui.panel.lovelace.editor.card.tile.features_position_helper_vertical",
-          layoutLabels.verticalHint[this.#lang])
+      name === "features_position" || name === "features_columns"
+        ? localizedFieldLabel(name, this.#hass, this.#lang)
         : undefined;
+    this.#featuresForm.computeHelper = ({ name }) => {
+      if (name === "features_position" && this.#config?.vertical) {
+        return localizeHa(this.#hass, "ui.panel.lovelace.editor.card.tile.features_position_helper_vertical",
+          layoutLabels.verticalHint[this.#lang]);
+      }
+      return name === "features_columns" ? getStrings(this.#lang).ui.features_columns_helper : undefined;
+    };
     this.#featuresForm.addEventListener("value-changed", (event) => {
       event.stopPropagation();
-      if (!this.#config || this.#config.vertical) return;
-      const nextPosition = event.detail.value?.features_position;
-      if (nextPosition !== "bottom" && nextPosition !== "inline") return;
-      if (nextPosition === featurePosition(this.#config)) return;
-      this.#publish({ ...this.#config, features_position: nextPosition }, { preserveFormDraft: !this.#hint.hidden });
+      this.#updateFeaturesForm(event.detail.value);
     });
     this.#previewForm.computeLabel = ({ name }) =>
       name === "preview_conditions" ? getStrings(this.#lang).ui.preview_conditions : undefined;
@@ -408,15 +415,40 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#statesPanel.hidden = Boolean(this.#config?.hide_state);
   }
 
+  #updateFeaturesForm(value: FormDraft | undefined) {
+    if (!this.#config || !value) return;
+    const next: FormDraft = { ...this.#config };
+    const nextPosition = this.#config.vertical ? undefined : value.features_position;
+    const positionChanged = (nextPosition === "bottom" || nextPosition === "inline") &&
+      nextPosition !== featurePosition(this.#config);
+    if (positionChanged) next.features_position = nextPosition;
+    const nextColumns = Object.hasOwn(value, "features_columns")
+      ? parseFeatureColumns(value.features_columns)
+      : null;
+    const columnsChanged = nextColumns !== null && nextColumns !== this.#config.features_columns;
+    if (columnsChanged) next.features_columns = nextColumns;
+    if (positionChanged || columnsChanged) {
+      this.#publish(next, { preserveFormDraft: !this.#hint.hidden });
+    }
+  }
+
   #syncFeaturesForm() {
     const hasItems = this.#entries.length > 0 ||
       (this.#config?.features?.length ?? 0) > 0 ||
-      Boolean(this.#config?.features_position);
+      Boolean(this.#config?.features_position) ||
+      this.#config?.features_columns !== undefined;
     this.#featuresForm.hidden = !hasItems;
     if (!this.#config) return;
     const disabledOption = this.#config.vertical ? "inline" : undefined;
-    this.#featuresForm.schema = [layoutSelector("features_position", this.#lang, disabledOption, this.#hass)];
-    this.#featuresForm.data = { entity: this.#config.entity, features_position: featurePosition(this.#config) };
+    this.#featuresForm.schema = [
+      layoutSelector("features_position", this.#lang, disabledOption, this.#hass),
+      featuresColumnsSelector(this.#lang),
+    ];
+    this.#featuresForm.data = {
+      entity: this.#config.entity,
+      features_position: featurePosition(this.#config),
+      features_columns: this.#config.features_columns !== undefined ? String(this.#config.features_columns) : "auto",
+    };
   }
 
   #openEntry(entry: EditorEntry) {

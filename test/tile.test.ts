@@ -4611,3 +4611,385 @@ test("visibility editor loader retries after transient helper failure and loads 
     await isolated.close();
   }
 });
+
+test("configurable feature columns govern layout, grid sizing, and stylesheets across inline, bottom, and vertical modes", async () => {
+  const result = await page.evaluate(async () => {
+    const control = { type: "native", entity: "button.start", features: [{ type: "button" }] };
+    const hass = window.makeHass();
+
+    const inspect = async (config: Record<string, unknown>) => {
+      const card = document.createElement("multi-entity-tile") as FixtureElement;
+      card.setConfig(config);
+      const preMountGrid = card.getGridOptions();
+      card.hass = hass;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const renderer = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+      const features = renderer.renderRoot.querySelector<FixtureElement>("hui-card-features")!;
+      const layout = renderer._featureLayout(renderer._config);
+      const mountedGrid = card.getGridOptions();
+      const strippedConfig = { ...renderer._config };
+      delete strippedConfig.features_columns;
+      const strippedLayout = renderer._featureLayout(strippedConfig);
+      return {
+        preMountGrid,
+        mountedGrid,
+        columns: layout.columns,
+        inlineCount: layout.inline.length,
+        belowCount: layout.below.length,
+        strippedColumns: strippedLayout.columns,
+        gridTemplateColumns: features.style.gridTemplateColumns,
+      };
+    };
+
+    const inlineAuto = await inspect({ entity: "sensor.progress", controls: Array(5).fill(control) });
+    const inline1 = await inspect({ entity: "sensor.progress", features_columns: 1, controls: Array(5).fill(control) });
+    const inline2 = await inspect({ entity: "sensor.progress", features_columns: 2, controls: Array(5).fill(control) });
+    const inline3 = await inspect({ entity: "sensor.progress", features_columns: 3, controls: Array(5).fill(control) });
+    const inline4 = await inspect({ entity: "sensor.progress", features_columns: 4, controls: Array(5).fill(control) });
+    const inlineOnlyOne = await inspect({ entity: "sensor.progress", features_columns: 4, controls: [control] });
+
+    const bottomAuto = await inspect({ entity: "sensor.progress", features_position: "bottom", controls: Array(4).fill(control) });
+    const bottom2 = await inspect({ entity: "sensor.progress", features_position: "bottom", features_columns: 2, controls: Array(4).fill(control) });
+    const bottom3 = await inspect({ entity: "sensor.progress", features_position: "bottom", features_columns: 3, controls: Array(4).fill(control) });
+    const bottom4 = await inspect({ entity: "sensor.progress", features_position: "bottom", features_columns: 4, controls: Array(4).fill(control) });
+    const bottomShrink = await inspect({ entity: "sensor.progress", features_position: "bottom", features_columns: 4, controls: Array(2).fill(control) });
+
+    const verticalAuto = await inspect({ entity: "sensor.progress", vertical: true, features_position: "inline", controls: Array(4).fill(control) });
+    const vertical2 = await inspect({ entity: "sensor.progress", vertical: true, features_position: "inline", features_columns: 2, controls: Array(4).fill(control) });
+    const vertical4 = await inspect({ entity: "sensor.progress", vertical: true, features_columns: 4, controls: Array(4).fill(control) });
+
+    // Four-column stylesheet does not write redundantly on subsequent renders.
+    const stableCard = document.createElement("multi-entity-tile") as FixtureElement;
+    stableCard.setConfig({ entity: "sensor.progress", features_position: "bottom", features_columns: 4, controls: Array(4).fill(control) });
+    stableCard.hass = hass;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const stableRenderer = stableCard.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const stableFeatures = stableRenderer.renderRoot.querySelector<FixtureElement>("hui-card-features")!;
+    let writes = 0;
+    Object.defineProperty(stableFeatures, "style", {
+      value: new Proxy(stableFeatures.style, {
+        get(style, key) {
+          const value = Reflect.get(style, key);
+          return typeof value === "function" ? value.bind(style) : value;
+        },
+        set(style, key, value) {
+          if (key === "gridTemplateColumns") writes++;
+          return Reflect.set(style, key, value);
+        },
+      }),
+    });
+    stableRenderer.updated();
+
+    // Invalid features_columns rejected in EN and pt-BR.
+    const invalidErrors: Record<string, string> = {};
+    for (const language of ["en", "pt-BR"] as const) {
+      const bad = document.createElement("multi-entity-tile") as FixtureElement;
+      bad.hass = window.makeHass({ language });
+      try {
+        bad.setConfig({ entity: "sensor.progress", features_columns: 5 });
+      } catch (error) {
+        invalidErrors[language] = error instanceof Error ? error.message : String(error);
+      }
+    }
+
+    return {
+      inlineAuto, inline1, inline2, inline3, inline4, inlineOnlyOne,
+      bottomAuto, bottom2, bottom3, bottom4, bottomShrink,
+      verticalAuto, vertical2, vertical4,
+      writes, invalidErrors,
+    };
+  });
+
+  // Pre-mount fallback matches mounted grid options across every layout.
+  for (const entry of [
+    result.inlineAuto, result.inline1, result.inline2, result.inline3, result.inline4, result.inlineOnlyOne,
+    result.bottomAuto, result.bottom2, result.bottom3, result.bottom4, result.bottomShrink,
+    result.verticalAuto, result.vertical2, result.vertical4,
+  ]) {
+    assert.deepEqual(entry.preMountGrid, entry.mountedGrid);
+    assert.equal(entry.strippedColumns, entry.columns);
+  }
+
+  assert.equal(result.inlineAuto.columns, 3);
+  assert.equal(result.inlineAuto.mountedGrid.rows, 3);
+  assert.equal(result.inlineAuto.mountedGrid.min_columns, 12);
+  assert.equal(result.inlineAuto.gridTemplateColumns, "repeat(3, minmax(0px, 1fr))");
+
+  assert.equal(result.inline1.columns, 1);
+  assert.equal(result.inline1.mountedGrid.rows, 5);
+  assert.equal(result.inline1.gridTemplateColumns, "");
+
+  assert.equal(result.inline2.columns, 2);
+  assert.equal(result.inline2.mountedGrid.rows, 3);
+  assert.equal(result.inline2.gridTemplateColumns, "");
+
+  assert.equal(result.inline3.columns, 3);
+  assert.equal(result.inline3.mountedGrid.rows, 3);
+  assert.equal(result.inline3.gridTemplateColumns, "repeat(3, minmax(0px, 1fr))");
+
+  assert.equal(result.inline4.columns, 4);
+  assert.equal(result.inline4.mountedGrid.rows, 2);
+  assert.equal(result.inline4.gridTemplateColumns, "repeat(4, minmax(0px, 1fr))");
+
+  assert.equal(result.inlineOnlyOne.belowCount, 0);
+  assert.equal(result.inlineOnlyOne.inlineCount, 1);
+  assert.equal(result.inlineOnlyOne.mountedGrid.rows, 1);
+  assert.equal(result.inlineOnlyOne.gridTemplateColumns, "");
+
+  assert.equal(result.bottomAuto.columns, 1);
+  assert.equal(result.bottomAuto.mountedGrid.rows, 5);
+  assert.equal(result.bottomAuto.mountedGrid.min_columns, 6);
+  assert.equal(result.bottomAuto.gridTemplateColumns, "");
+
+  assert.equal(result.bottom2.columns, 2);
+  assert.equal(result.bottom2.mountedGrid.rows, 3);
+  assert.equal(result.bottom2.gridTemplateColumns, "");
+
+  assert.equal(result.bottom3.columns, 3);
+  assert.equal(result.bottom3.mountedGrid.rows, 3);
+  assert.equal(result.bottom3.gridTemplateColumns, "repeat(3, minmax(0px, 1fr))");
+
+  assert.equal(result.bottom4.columns, 4);
+  assert.equal(result.bottom4.mountedGrid.rows, 2);
+  assert.equal(result.bottom4.gridTemplateColumns, "repeat(4, minmax(0px, 1fr))");
+
+  assert.equal(result.bottomShrink.columns, 2);
+  assert.equal(result.bottomShrink.mountedGrid.rows, 2);
+  assert.equal(result.bottomShrink.gridTemplateColumns, "");
+
+  assert.equal(result.verticalAuto.columns, 1);
+  assert.equal(result.verticalAuto.mountedGrid.rows, 6);
+  assert.equal(result.verticalAuto.mountedGrid.min_columns, 3);
+  assert.equal(result.verticalAuto.gridTemplateColumns, "");
+
+  assert.equal(result.vertical2.columns, 2);
+  assert.equal(result.vertical2.mountedGrid.rows, 4);
+  assert.equal(result.vertical2.mountedGrid.min_columns, 3);
+  assert.equal(result.vertical2.gridTemplateColumns, "");
+
+  assert.equal(result.vertical4.columns, 4);
+  assert.equal(result.vertical4.mountedGrid.rows, 3);
+  assert.equal(result.vertical4.mountedGrid.min_columns, 3);
+  assert.equal(result.vertical4.gridTemplateColumns, "repeat(4, minmax(0px, 1fr))");
+
+  assert.equal(result.writes, 0);
+  assert.match(result.invalidErrors.en!, /1 to 4.*features_columns/);
+  assert.match(result.invalidErrors["pt-BR"]!, /1 a 4.*features_columns/);
+});
+
+test("visibility changes dynamically shrink or expand configured feature columns and notify grid height changes", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    card.setConfig({
+      entity: "sensor.progress",
+      features_position: "bottom",
+      features_columns: 3,
+      controls: [
+        { type: "native", entity: "button.start", features: [{ type: "button" }] },
+        {
+          type: "native", entity: "switch.desk", features: [{ type: "toggle" }],
+          visibility: [{ condition: "state", entity_id: "switch.desk", state: "on" }],
+        },
+        {
+          type: "native", entity: "light.desk", features: [{ type: "toggle" }],
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+        {
+          type: "native", entity: "lock.desk", features: [{ type: "lock-commands" }],
+          visibility: [{ condition: "state", entity_id: "lock.desk", state: "unlocked" }],
+        },
+      ],
+    });
+    const hass = window.makeHass();
+    card.hass = hass;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    let updates = 0;
+    card.addEventListener("card-updated", () => { updates++; });
+
+    const snapshot = () => {
+      const renderer = card.shadowRoot!.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+      const features = renderer.renderRoot.querySelector<FixtureElement>("hui-card-features")!;
+      return {
+        columns: renderer._featureLayout(renderer._config).columns,
+        rows: card.getGridOptions().rows,
+        gridTemplateColumns: features.style.gridTemplateColumns,
+        updates,
+      };
+    };
+
+    const oneVisible = snapshot();
+    card.hass = { ...hass, states: { ...hass.states, "switch.desk": { entity_id: "switch.desk", state: "on" } } };
+    const twoVisible = snapshot();
+    card.hass = {
+      ...hass,
+      states: {
+        ...hass.states,
+        "switch.desk": { entity_id: "switch.desk", state: "on" },
+        "lock.desk": { entity_id: "lock.desk", state: "unlocked" },
+      },
+    };
+    const fourVisible = snapshot();
+    card.hass = hass;
+    const backToOne = snapshot();
+    return { oneVisible, twoVisible, fourVisible, backToOne };
+  });
+
+  assert.deepEqual(result.oneVisible, { columns: 1, rows: 2, gridTemplateColumns: "", updates: 0 });
+  assert.deepEqual(result.twoVisible, { columns: 2, rows: 2, gridTemplateColumns: "", updates: 0 });
+  assert.deepEqual(result.fourVisible, { columns: 3, rows: 3, gridTemplateColumns: "repeat(3, minmax(0px, 1fr))", updates: 1 });
+  assert.deepEqual(result.backToOne, { columns: 1, rows: 2, gridTemplateColumns: "", updates: 2 });
+});
+
+test("visual editor manages features_columns across horizontal and vertical modes, preserves drafts, and localizes dynamically", async () => {
+  const result = await page.evaluate(async () => {
+    const Card = customElements.get("multi-entity-tile") as FixtureConstructor;
+    const editor = await Card.getConfigElement();
+    editor.hass = window.makeHass({ language: "en" });
+    editor.setConfig({
+      entity: "sensor.progress",
+      controls: [
+        { type: "native", entity: "button.start", features: [{ type: "button" }] },
+        { type: "native", entity: "switch.desk", features: [{ type: "toggle" }] },
+      ],
+    });
+    const root = editor.shadowRoot!;
+    const picker = root.querySelector<FixtureElement>(".features-form")!;
+    const content = root.querySelector<FixtureElement>(".content")!;
+    const hint = root.querySelector<FixtureElement>(".config-hint")!;
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const change = (form: FixtureElement, value: Record<string, unknown>) =>
+      form.dispatchEvent(new CustomEvent("value-changed", { detail: { value } }));
+
+    const columnsFieldEn = window.requireFixture(picker.schema[1], "columns field");
+    const enMeta = {
+      name: columnsFieldEn.name,
+      mode: columnsFieldEn.selector.select.mode,
+      options: columnsFieldEn.selector.select.options.map(({ value, label }) => ({ value, label })),
+      label: picker.computeLabel({ name: "features_columns" }),
+      helper: picker.computeHelper({ name: "features_columns" }),
+      positionHelperHorizontal: picker.computeHelper({ name: "features_position" }),
+      unknownLabel: picker.computeLabel({ name: "unknown" }),
+      unknownHelper: picker.computeHelper({ name: "unknown" }),
+      initialValue: picker.data.features_columns,
+    };
+
+    // Unchanged or invalid values do not publish.
+    change(picker, { features_position: "inline", features_columns: "auto" });
+    change(picker, { features_position: "inline", features_columns: "5" });
+    const countAfterNoop = published.length;
+
+    // Select 3 columns in horizontal/inline mode.
+    change(picker, { features_position: "inline", features_columns: "3" });
+    const afterSet3 = { value: picker.data.features_columns, config: published.at(-1) };
+
+    // Content edit omitting features_columns preserves it; switching to vertical keeps saved inline position.
+    const contentValue = { ...content.data };
+    delete contentValue.features_position;
+    delete contentValue.features_columns;
+    change(content, { ...contentValue, content_layout: "vertical" });
+    const afterVertical = published.at(-1);
+
+    // Editing features_columns in vertical mode works and preserves saved features_position: "inline" even when form sends "bottom".
+    editor.setConfig({
+      entity: "sensor.progress",
+      vertical: true,
+      features_position: "inline",
+      features_columns: 3,
+      controls: [{ type: "native", entity: "button.start", features: [{ type: "button" }] }],
+    });
+    change(picker, { features_position: "bottom", features_columns: "2" });
+    const afterVerticalColumns2 = published.at(-1);
+    const positionHelperVerticalEn = picker.computeHelper({ name: "features_position" });
+
+    // Invalid Content draft stays preserved when editing features_columns.
+    change(content, { ...content.data, entity: "" });
+    const hintVisibleBefore = !hint.hidden;
+    change(picker, { features_position: "bottom", features_columns: "4" });
+    const afterDraftColumns4 = {
+      hintStillVisible: !hint.hidden,
+      draftEntity: content.data.entity,
+      config: published.at(-1),
+    };
+
+    // Resetting to Automatic ("auto", "", or undefined) deletes features_columns from YAML.
+    change(picker, { features_columns: "auto" });
+    const afterAuto = published.at(-1);
+    change(picker, { features_columns: "2" });
+    change(picker, { features_columns: "" });
+    const afterEmpty = published.at(-1);
+    change(picker, { features_columns: "2" });
+    change(picker, { features_columns: undefined });
+    const afterUndefined = published.at(-1);
+
+    // Dynamic localization to pt-BR refreshes label, helper, and Automatic option.
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const columnsFieldPt = window.requireFixture(picker.schema[1], "pt columns field");
+    const ptMeta = {
+      label: picker.computeLabel({ name: "features_columns" }),
+      helper: picker.computeHelper({ name: "features_columns" }),
+      positionHelperVertical: picker.computeHelper({ name: "features_position" }),
+      autoLabel: columnsFieldPt.selector.select.options[0]?.label,
+    };
+
+    // Form stays visible when only features_columns is configured, and hides once reset to Automatic.
+    editor.setConfig({ entity: "sensor.progress", features_columns: 2 });
+    const visibleWithOnlyColumns = !picker.hidden;
+    change(picker, { features_columns: "auto" });
+    const hiddenAfterReset = picker.hidden;
+
+    return {
+      enMeta, ptMeta, countAfterNoop, afterSet3, afterVertical,
+      afterVerticalColumns2, positionHelperVerticalEn, hintVisibleBefore, afterDraftColumns4,
+      afterAuto, afterEmpty, afterUndefined,
+      visibleWithOnlyColumns, hiddenAfterReset,
+    };
+  });
+
+  assert.equal(result.enMeta.name, "features_columns");
+  assert.equal(result.enMeta.mode, "dropdown");
+  assert.deepEqual(result.enMeta.options, [
+    { value: "auto", label: "Automatic" },
+    { value: "1", label: "1" },
+    { value: "2", label: "2" },
+    { value: "3", label: "3" },
+    { value: "4", label: "4" },
+  ]);
+  assert.equal(result.enMeta.label, "Control columns");
+  assert.match(result.enMeta.helper!, /Automatic.*3 columns/);
+  assert.equal(result.enMeta.positionHelperHorizontal, undefined);
+  assert.equal(result.enMeta.unknownLabel, undefined);
+  assert.equal(result.enMeta.unknownHelper, undefined);
+  assert.equal(result.enMeta.initialValue, "auto");
+
+  assert.equal(result.countAfterNoop, 0);
+  assert.equal(result.afterSet3.value, "3");
+  assert.equal(result.afterSet3.config?.features_columns, 3);
+  assert.equal(result.afterVertical?.vertical, true);
+  assert.equal(result.afterVertical?.features_columns, 3);
+  assert.equal(result.afterVerticalColumns2?.vertical, true);
+  assert.equal(result.afterVerticalColumns2?.features_position, "inline");
+  assert.equal(result.afterVerticalColumns2?.features_columns, 2);
+  assert.match(result.positionHelperVerticalEn!, /vertical layout/i);
+
+  assert.equal(result.hintVisibleBefore, true);
+  assert.equal(result.afterDraftColumns4.hintStillVisible, true);
+  assert.equal(result.afterDraftColumns4.config?.features_columns, 4);
+  assert.equal(result.afterDraftColumns4.config?.features_position, "inline");
+
+  for (const cleared of [result.afterAuto, result.afterEmpty, result.afterUndefined]) {
+    assert.equal(Object.hasOwn(cleared!, "features_columns"), false);
+  }
+
+  assert.equal(result.ptMeta.label, "Colunas dos controles");
+  assert.match(result.ptMeta.helper!, /Automático.*3 colunas/);
+  assert.match(result.ptMeta.positionHelperVertical!, /layout vertical/i);
+  assert.equal(result.ptMeta.autoLabel, "Automático");
+
+  assert.equal(result.visibleWithOnlyColumns, true);
+  assert.equal(result.hiddenAfterReset, true);
+});

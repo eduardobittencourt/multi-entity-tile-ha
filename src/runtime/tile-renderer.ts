@@ -1,12 +1,10 @@
 import type { CardConfig, HomeAssistant, StateConfig, NativeTileConstructor, HAElement } from "../types.ts";
 import { stateColor } from "../state-colors.ts";
-import { displayedValue, featurePosition } from "../config.ts";
+import { displayedValue, featureColumns, featurePosition } from "../config.ts";
 import { entityFeature, MultiEntityFeature } from "./feature.ts";
 import { rendererTag, featureTag } from "../tags.ts";
 
-export const inlineColumns = 3;
-
-type TileSources = Pick<CardConfig, "name" | "time_format"> & {
+type TileSources = Pick<CardConfig, "name" | "time_format" | "features_columns"> & {
   title_entity: string;
   alternateStates?: StateConfig[];
 };
@@ -59,9 +57,12 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       if (typeof nativeLayout !== "function") return;
       this._featureLayout = (config) => {
         const layout = nativeLayout.call(this, config);
-        return layout.inline.length && layout.below.length >= inlineColumns
-          ? { ...layout, columns: inlineColumns }
-          : layout;
+        if (!layout.below.length) return layout;
+        const layoutConfig = config.features_columns !== undefined
+          ? config
+          : { ...config, features_columns: this.#sources?.features_columns };
+        const columns = featureColumns(layoutConfig, layout.below.length, layout.inline.length > 0);
+        return columns === layout.columns ? layout : { ...layout, columns };
       };
       this._featureRows = (config) => {
         const { below, columns } = this._featureLayout(config);
@@ -86,13 +87,14 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         features_position: featurePosition(config) };
       const alternateStates = configureStates(nativeConfig, stateSources, dynamicStates);
       configureMoreInfo(nativeConfig, options, more_info_entity);
-      super.setConfig(nativeConfig);
       this.#sources = {
         title_entity: title_entity || config.entity,
         name: config.name,
         time_format: config.time_format,
+        features_columns: config.features_columns,
         alternateStates,
       };
+      super.setConfig(nativeConfig);
     }
 
     willUpdate(changed?: Map<PropertyKey, unknown>) {
@@ -115,7 +117,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       }
       if (features) {
         // The native layout stylesheet only declares grids up to two columns.
-        const columns = features.columns === inlineColumns ? `repeat(${inlineColumns}, minmax(0px, 1fr))` : "";
+        const columns = features.columns > 2 ? `repeat(${features.columns}, minmax(0px, 1fr))` : "";
         if (features.style.gridTemplateColumns !== columns) features.style.gridTemplateColumns = columns;
       }
       this.#renderStates();

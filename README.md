@@ -21,8 +21,8 @@
   sizing, spacing, typography, icons, and state colors.
 - [State colors](docs/guides/configuration.md#state-colors) with a default color
   and ordered rules per displayed value or Home Assistant visibility conditions.
-- Supports native Tile card features from any entity, up to three columns per
-  row below the header in inline mode.
+- Supports native Tile card features from any entity, with configurable control
+  columns (`features_columns`, 1–4 or automatic by default).
 - Visibility for each state and control group using Home Assistant's
   native condition editor (`state`, `numeric_state`, `user`, `screen`, `time`,
   `location`, `template`, `sun`, `zone`, `device`, `and`, `or`, `not`), plus

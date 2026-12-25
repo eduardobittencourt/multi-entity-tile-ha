@@ -79,6 +79,7 @@ export type LegacyControl = ControlFields & ButtonFields & (
 );
 export type ControlConfig = NativeControl | LegacyControl;
 export type ControlKind = NonNullable<ControlConfig["type"]>;
+export type FeatureColumns = 1 | 2 | 3 | 4;
 
 interface CardOptions {
   type?: string;
@@ -106,6 +107,7 @@ interface CardOptions {
 /** Saved YAML after validation. Native Tile options pass through unchanged. */
 export interface CardConfig extends CardOptions {
   entity: string;
+  features_columns?: FeatureColumns;
   states?: StateConfig[];
   controls?: ControlConfig[];
 }
@@ -120,6 +122,7 @@ export type ControlDraft = Partial<ControlFields> & ButtonFields & {
 };
 
 export interface FormDraft extends CardOptions, Partial<StateConfig>, ControlDraft {
+  features_columns?: FeatureColumns | string;
   states?: Partial<StateConfig>[];
   controls?: ControlDraft[];
 }

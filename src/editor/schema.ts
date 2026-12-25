@@ -1,10 +1,11 @@
 import type { CardConfig, ControlKind, FormDraft, HomeAssistant, FormSchema, Language } from "../types.ts";
-import { entityDomain, isEntityId, pressServices } from "../config.ts";
+import { entityDomain, isEntityId, maxFeatureColumns, pressServices } from "../config.ts";
 import { resolveLanguage, getStrings, localizeHa, layoutLabels, layoutOptions } from "../localization.ts";
 
 const entitySelector = { entity: {} };
 const textSelector = { text: {} };
 const iconSelector = { icon: {} };
+const featureColumnValues = Array.from({ length: maxFeatureColumns }, (_, index) => String(index + 1));
 
 const toggleIconDomains = new Set([
   "automation", "button", "fan", "group", "humidifier", "input_boolean",
@@ -35,6 +36,22 @@ export function layoutSelector(name: keyof typeof layoutOptions, lang: Language,
     disabled: value === disabledOption,
   }));
   return { name, required: true, selector: { select: { mode: "box", options } } };
+}
+
+export function featuresColumnsSelector(lang: Language): FormSchema {
+  const { ui } = getStrings(lang);
+  return {
+    name: "features_columns",
+    selector: {
+      select: {
+        mode: "dropdown",
+        options: [
+          { value: "auto", label: ui.features_columns_auto },
+          ...featureColumnValues.map((value) => ({ value, label: value })),
+        ],
+      },
+    },
+  };
 }
 
 export function contentLayout(config: FormDraft) {

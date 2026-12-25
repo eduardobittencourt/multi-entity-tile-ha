@@ -33,6 +33,7 @@ const localeTable = {
     off_icon: ["Inactive icon", "Ícone quando inativo"],
     perform_action: ["Action (domain.action)", "Ação (domínio.ação)"],
     data: ["Action data", "Dados da ação"],
+    features_columns: ["Control columns", "Colunas dos controles"],
   },
   ui: {
     state_entity: ["Entity", "Entidade"],
@@ -100,6 +101,11 @@ const localeTable = {
     ],
     remove: ["Remove", "Remover"],
     tile_features: ["Tile features", "Recursos do Tile"],
+    features_columns_auto: ["Automatic", "Automático"],
+    features_columns_helper: [
+      "Automatic uses up to 3 columns below the header in inline mode, or 1 column in bottom and vertical layouts.",
+      "Automático usa até 3 colunas abaixo do cabeçalho no modo em linha, ou 1 coluna nos layouts inferior e vertical.",
+    ],
   },
   errors: {
     tile_load: [
@@ -125,6 +131,10 @@ const localeTable = {
     invalid_features: [
       "Provide a valid list in features.",
       "Informe uma lista válida em features.",
+    ],
+    invalid_features_columns: [
+      "Provide a whole number from 1 to 4 in features_columns.",
+      "Informe um número inteiro de 1 a 4 em features_columns.",
     ],
     invalid_control_type: [
       (kind: string) => `Invalid control type: ${kind}.`,

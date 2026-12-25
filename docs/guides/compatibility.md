@@ -26,9 +26,10 @@
 ## Known limits
 
 - The card extends `hui-tile-card` and wraps `_featureLayout` and
-  `_featureRows` to support three-column rows below an inline feature. If a
-  future Home Assistant release renames or removes those internal methods,
-  three-column layout falls back to native Tile behavior until updated.
+  `_featureRows` to support configurable multi-column rows (including the
+  default three-column layout below an inline feature). If a future Home
+  Assistant release renames or removes those internal methods, custom column
+  layouts fall back to native Tile behavior until updated.
 - When `hui-card`'s internal condition mixin is unavailable (for example in
   minimal test harnesses or changed frontend builds), state and control visibility
   falls back to an evaluator supporting `state`, `numeric_state`, `user`,
