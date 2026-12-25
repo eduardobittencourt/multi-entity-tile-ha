@@ -49,7 +49,7 @@ export function validRule(rule: unknown): rule is ColorRule {
 export function decimal(value: unknown) {
   if (typeof value === "number") return value;
   return typeof value === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())
-    ? Number(value) : NaN;
+    ? Number(value) : Number.NaN;
 }
 
 function compareEquality(value: unknown, expected: string | number | boolean, positive: boolean) {

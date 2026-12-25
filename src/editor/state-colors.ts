@@ -19,7 +19,9 @@ function input(label: string, value: unknown, change: (value: string) => void) {
   const field = document.createElement("input");
   field.placeholder = label;
   field.setAttribute("aria-label", label);
-  field.value = String(value ?? "");
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    field.value = String(value);
+  }
   field.addEventListener("input", () => change(field.value));
   return field;
 }
@@ -71,7 +73,7 @@ function renderColors(body: HTMLElement, draft: FormDraft, lang: Language, updat
   }
   function refresh() {
     save();
-    list.replaceChildren(...rules.map(row));
+    list.replaceChildren(...rules.map((rule, index) => row(rule, index)));
   }
   function move(from: number, to: number) {
     const item = rules[from];
@@ -118,7 +120,7 @@ function renderColors(body: HTMLElement, draft: FormDraft, lang: Language, updat
       }));
     return el;
   }
-  list.append(...rules.map(row));
+  list.append(...rules.map((rule, index) => row(rule, index)));
   const label = document.createElement("label");
   label.append(ui.color_default, base);
   body.replaceChildren(palette, label, sortable, action("add-rule", ui.color_add, () => {
