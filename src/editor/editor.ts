@@ -520,21 +520,29 @@ export class MultiEntityTileEditor extends HTMLElement {
     commonChanged: boolean,
   ) {
     for (const entry of this.#stateEntries) {
-      entry.form.hass = hass;
-      if (entry.visibilityEditor) entry.visibilityEditor.hass = hass;
-      if (commonChanged && entry.visibilityObserver) this.#updateRowHiddenState(entry);
-      const data = entry.form.data;
-      const entity = data.entity;
-      if (entry === this.#editing) {
-        entry.syncColorHass?.(commonChanged || Boolean(entity && previous?.states[entity] !== hass?.states[entity]));
-      }
-      if ((data.hide_unknown || data.hide_unavailable) &&
-          (commonChanged || (entity && previous?.states[entity] !== hass?.states[entity]))) {
-        this.#updateRowHiddenState(entry);
-      }
-      if (!refreshed && entityMetaChanged(entity, previous, hass)) {
-        this.#describeState(entry, data);
-      }
+      this.#syncStateEntryHass(entry, previous, hass, refreshed, commonChanged);
+    }
+  }
+
+  #syncStateEntryHass(
+    entry: StateEntry,
+    previous: HomeAssistant | undefined,
+    hass: HomeAssistant | undefined,
+    refreshed: boolean,
+    commonChanged: boolean,
+  ) {
+    entry.form.hass = hass;
+    if (entry.visibilityEditor) entry.visibilityEditor.hass = hass;
+    const data = entry.form.data;
+    const entity = data.entity;
+    const stateChanged = commonChanged || Boolean(entity && previous?.states[entity] !== hass?.states[entity]);
+    if (entry === this.#editing) entry.syncColorHass?.(stateChanged);
+    const hasValueFilter = Boolean(data.hide_unknown || data.hide_unavailable);
+    if ((commonChanged && entry.visibilityObserver) || (hasValueFilter && stateChanged)) {
+      this.#updateRowHiddenState(entry);
+    }
+    if (!refreshed && entityMetaChanged(entity, previous, hass)) {
+      this.#describeState(entry, data);
     }
   }
 

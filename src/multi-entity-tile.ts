@@ -39,7 +39,7 @@ class MultiEntityTile extends HTMLElement {
   #entityIds: string[] = [];
   #valueFilterEntityIds: string[] = [];
   readonly #observers: ConditionPool;
-  #colorResults = new WeakMap<StateConfig, boolean[]>();
+  readonly #colorResults = new WeakMap<StateConfig, boolean[]>();
   readonly #changedColors = new Set<StateConfig>();
   #visibilityByIndex: boolean[] = [];
   #visibilityMask = "";

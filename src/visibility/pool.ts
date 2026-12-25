@@ -13,8 +13,8 @@ interface Group {
 
 // A pool belongs to one card or editor. Implicit conditions depend on the entry's entity.
 export class ConditionPool {
-  #groups = new Map<string, Group>();
-  #root: ShadowRoot;
+  readonly #groups = new Map<string, Group>();
+  readonly #root: ShadowRoot;
 
   constructor(root: ShadowRoot) {
     this.#root = root;
