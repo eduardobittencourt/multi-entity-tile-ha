@@ -13,6 +13,28 @@ export function createEditorTemplates() {
   <style>
     :host { display: block; }
     [hidden] { display: none !important; }
+    .state-colors .panel-content, .color-rule {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .state-colors ha-sortable { width: 100%; }
+    .color-rule { margin-block: 8px; }
+    .state-colors :is(button, input, select) {
+      box-sizing: border-box;
+      min-height: 36px;
+      max-width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--divider-color, #888);
+      color: var(--primary-text-color);
+      background: var(--card-background-color);
+      font: inherit;
+    }
+    .state-colors :is(input, select) { flex: 1 1 125px; min-width: 0; padding-inline: 8px; }
+    .state-colors label { display: grid; gap: 4px; width: 100%; }
+    .state-colors input.color-input { border-inline-start-width: 16px; }
+    .state-colors button { cursor: pointer; }
+    .state-colors .rule-handle { cursor: grab; touch-action: none; }
     .main-view { display: grid; gap: 16px; }
     ha-expansion-panel {
       display: block;

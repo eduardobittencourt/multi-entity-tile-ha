@@ -4145,3 +4145,98 @@ test("editor refreshes card-level missing warnings on rejected Content drafts an
   assert.deepEqual(result.narrowEn, expectedRow);
   assert.deepEqual(result.narrowPt, expectedRow);
 });
+
+test("state colors update the value alone in place and work in preview", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const entity = "light.desk";
+    let hass = window.makeHass();
+    card.setConfig({ entity, states: [
+      { entity, label: "Light", color_rules: [{ eq: "off", color: "#f00" }] },
+      { entity, attribute: "level", color: "primary", color_rules: [{ between: [1, 2], color: "info" }, { gte: 5, color: "#abcdef" }] },
+    ] });
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const displays = () => Array.from(tile.renderRoot.querySelectorAll("state-display"));
+    const first = displays();
+    const colors = () => displays().map((el) => el.style.color);
+    const initial = colors();
+    const writes = tile.hassWrites;
+    hass = { ...hass, states: { ...hass.states, "sensor.other": { entity_id: "sensor.other", state: "1" } } };
+    card.hass = hass;
+    const skipped = writes === tile.hassWrites;
+    card.preview = true;
+    card.hass = { ...hass, states: { ...hass.states, [entity]: { entity_id: entity, state: "on", attributes: { level: 5 } } } };
+    const line = tile.renderRoot.querySelector<HTMLElement>('[slot="secondary"]')!;
+    const next = colors();
+    const retained = tile.inert && tile.isConnected && first.every((item, i) => displays()[i] === item);
+    card.setConfig({ entity, states: [{ entity, color: "warning" }] });
+    const single = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!.renderRoot
+      .querySelector("state-display")?.style.color;
+    card.remove();
+    return { initial, next, skipped, retained, lineColor: line.style.color, single };
+  });
+  assert.equal(result.initial[0], "rgb(255, 0, 0)");
+  assert.match(result.initial[1]!, /--primary-color/);
+  assert.deepEqual(result.next, ["", "rgb(171, 205, 239)"]);
+  assert.ok(result.retained && result.skipped);
+  assert.equal(result.lineColor, "");
+  assert.match(result.single!, /--warning-color/);
+});
+
+test("color rules are lazy, localized, ordered and isolated from invalid drafts", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass();
+    editor.setConfig({ entity: "light.desk", states: [{ entity: "sensor.progress" }] });
+    const saved: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      saved.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    root.querySelector<HTMLElement>(".state-entries .edit-icon")!.click();
+    const panel = root.querySelector<FixtureElement>(".state-colors")!;
+    const lazy = !panel.querySelector("input");
+    panel.shadowRoot.querySelector("button")!.click();
+    const edit = (input: HTMLInputElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+    };
+    const rows = () => panel.querySelectorAll<HTMLElement>(".color-rule");
+    const click = (selector: string) => panel.querySelector<HTMLElement>(selector)!.click();
+    edit(panel.querySelector("input")!, "success");
+    click(".add-rule");
+    edit(rows()[0]!.querySelector("input")!, "off");
+    const select = panel.querySelector("select")!;
+    select.value = "between";
+    select.dispatchEvent(new Event("change"));
+    const fields = rows()[0]!.querySelectorAll("input");
+    edit(fields[0]!, "10");
+    edit(fields[1]!, "20");
+    const held = saved.length === 1;
+    edit(fields[2]!, "#abc");
+    click(".duplicate-rule");
+    edit(rows()[1]!.querySelector(".color-input")!, "error");
+    rows()[1]!.querySelector("button")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp" }));
+    const rules = saved.at(-1)?.states?.[0]?.color_rules;
+    panel.querySelector("ha-sortable")!.dispatchEvent(new CustomEvent("item-moved", { detail: { oldIndex: 0, newIndex: 1 } }));
+    await Promise.resolve();
+    const dragged = saved.at(-1)?.states?.[0]?.color_rules?.[0]?.color;
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const title = panel.querySelector("h3")!.textContent;
+    click(".remove-rule");
+    click(".remove-rule");
+    edit(panel.querySelector("input")!, "");
+    editor.remove();
+    return { lazy, held, title, rules, dragged, cleared: saved.at(-1)?.states?.[0] };
+  });
+  assert.deepEqual(result, {
+    lazy: true, held: true, title: "Cores do estado",
+    rules: [{ between: [10, 20], color: "error" }, { between: [10, 20], color: "#abc" }],
+    dragged: "#abc", cleared: { entity: "sensor.progress" },
+  });
+});
