@@ -16,13 +16,14 @@ runtime imports from the entry point.
 | `editor/state-colors.ts` | Lazy color and rule editor for each displayed state, including Home Assistant condition rules and active-rule indicators. |
 | `editor/visibility-loader.ts` | Shared lazy loader for Home Assistant's `hui-card-visibility-editor`. |
 | `config.ts` | Saved YAML and editor validation, state value filtering (`hide_unknown` / `hide_unavailable`), configuration comparison, feature placement defaults and column calculation. |
+| `import-tile.ts` | Pure native Tile configuration converter (`state_content` → `states`, native `features` → `controls`, layout fidelity, prototype-safe cloning) and JSON fallback parser. |
 | `runtime/tile-renderer.ts` | Native Tile subclass, state displays and layout hooks. |
 | `runtime/feature.ts` | Feature wrapper, legacy controls and pending service calls. |
 | `runtime/preview-conditions.ts` | Session-only bridge coordinating the visual editor's live condition preview toggle with matching preview cards. |
 | `visibility/dependencies.ts` | Condition references, location cache and dependency checks. |
 | `visibility/observer.ts` | Native conditional mixin, fallback evaluator and media query listeners. |
 | `visibility/pool.ts` | Shared per-card and per-editor pool deduplicating `multi-entity-tile-visibility` observers across visibility and color rules. |
-| `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation, feature support checks, live row hidden indicators, missing-entity warnings and session-only preview toggle. |
+| `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation, feature support checks, lazy native Tile import panel, live row hidden indicators, missing-entity warnings and session-only preview toggle. |
 | `editor/missing-entities.ts` | Pure inspection helpers collecting card, entry and visibility entity references and checking missing entity existence against `hass.states`. |
 | `editor/schema.ts` and `editor/templates.ts` | Form schemas and data, static markup and template element lookup. |
 | `localization.ts` | English and Brazilian Portuguese strings and Home Assistant label lookups. |

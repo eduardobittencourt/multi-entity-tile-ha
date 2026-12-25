@@ -4993,3 +4993,425 @@ test("visual editor manages features_columns across horizontal and vertical mode
   assert.equal(result.visibleWithOnlyColumns, true);
   assert.equal(result.hiddenAfterReset, true);
 });
+
+test("editor imports native Tile YAML lazily via ha-yaml-editor, validates errors safely, and replaces card config", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    const hassEn = window.makeHass({ language: "en" });
+    editor.hass = hassEn;
+    editor.setConfig({
+      type: "custom:multi-entity-tile",
+      entity: "light.desk",
+      icon_entity: "switch.desk",
+      title_entity: "sensor.progress",
+      states: [{ entity: "sensor.missing_old" }],
+      controls: [{ type: "toggle", entity: "switch.desk" }],
+    });
+
+    const published: CardConfig[] = [];
+    let leakedValueChanged = 0;
+    editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
+    editor.addEventListener("value-changed", () => { leakedValueChanged++; });
+
+    const root = editor.shadowRoot!;
+    const panel = root.querySelector<FixtureElement>(".import-tile-panel")!;
+    const toggle = () => panel.shadowRoot!.querySelector<HTMLButtonElement>("button")!.click();
+    const inputHost = root.querySelector<HTMLElement>(".import-tile-input")!;
+    const hint = root.querySelector<HTMLElement>(".import-hint")!;
+    const button = root.querySelector<FixtureElement>(".import-tile-btn")!;
+    const heading = root.querySelector<HTMLElement>(".import-tile-heading")!;
+    const helper = root.querySelector<HTMLElement>(".import-tile-helper")!;
+    const buttonLabel = root.querySelector<HTMLElement>(".import-tile-btn-label")!;
+
+    // Collapsed by default: no ha-yaml-editor mounted.
+    const initial = {
+      expanded: panel.expanded,
+      childCount: inputHost.childElementCount,
+      disabled: button.disabled,
+      heading: heading.textContent,
+      helper: helper.textContent,
+      buttonLabel: buttonLabel.textContent,
+    };
+
+    // Clicking disabled import button is a no-op.
+    button.click();
+
+    // Expand lazily mounts ha-yaml-editor and forwards hass.
+    toggle();
+    const yamlEditor = inputHost.querySelector("ha-yaml-editor") as (HTMLElement & {
+      hass: unknown; autoUpdate: boolean; required: boolean;
+    }) | null;
+    // Duplicate expand event does not remount.
+    panel.dispatchEvent(new CustomEvent("expanded-will-change", { detail: { expanded: true } }));
+    const sameEditorInstance = inputHost.querySelector("ha-yaml-editor") === yamlEditor;
+    const mountedProps = {
+      mounted: Boolean(yamlEditor),
+      sameEditorInstance,
+      hassForwarded: yamlEditor?.hass === hassEn,
+      autoUpdate: yamlEditor?.autoUpdate,
+      required: yamlEditor?.required,
+    };
+
+    // Hass updates forward to mounted ha-yaml-editor.
+    const hassEn2 = window.makeHass({ language: "en" });
+    editor.hass = hassEn2;
+    const hassUpdatedWhileMounted = yamlEditor?.hass === hassEn2;
+
+    const emitYaml = (detail: { value?: unknown; isValid?: boolean; errorMsg?: string }) => {
+      yamlEditor!.dispatchEvent(new CustomEvent("value-changed", { bubbles: true, composed: true, detail }));
+    };
+
+    // Syntax error with HTML-like message renders as textContent (no XSS) and disables Import.
+    emitYaml({ isValid: false, errorMsg: "<img src=x onerror=1> bad indent" });
+    const syntaxWithMsg = {
+      disabled: button.disabled,
+      hintHidden: hint.hidden,
+      hintText: hint.textContent,
+      hintHtmlChildren: hint.childElementCount,
+    };
+    button.click();
+
+    // Syntax error without errorMsg uses localized fallback message.
+    emitYaml({ isValid: false });
+    const syntaxFallbackEn = hint.textContent;
+
+    // Empty / null clears error and keeps Import disabled.
+    emitYaml({ isValid: true, value: "" });
+    const afterCleared = { disabled: button.disabled, hintHidden: hint.hidden };
+
+    // Validation errors in EN leave config untouched.
+    const enErrors: string[] = [];
+    for (const bad of [
+      ["not-an-object"],
+      { type: "entities", entity: "light.desk" },
+      { type: "tile", entity: "invalid" },
+      { type: "tile", entity: "light.desk", features_position: "top" },
+      { type: "tile", entity: "light.desk", state_content: "" },
+      { type: "tile", entity: "light.desk", features: [{ type: "" }] },
+    ]) {
+      emitYaml({ isValid: true, value: bad });
+      button.click();
+      enErrors.push(hint.textContent ?? "");
+    }
+
+    // Dynamic localization to pt-BR refreshes panel labels and error messages.
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const ptLabels = {
+      heading: heading.textContent,
+      helper: helper.textContent,
+      buttonLabel: buttonLabel.textContent,
+      ariaLabel: panel.getAttribute("aria-label"),
+    };
+    const ptErrors: string[] = [];
+    for (const bad of [
+      { type: "entities", entity: "light.desk" },
+      { type: "tile", entity: "light.desk", features_position: "side" },
+    ]) {
+      emitYaml({ isValid: true, value: bad });
+      button.click();
+      ptErrors.push(hint.textContent ?? "");
+    }
+    emitYaml({ isValid: false });
+    const syntaxFallbackPt = hint.textContent;
+    const countAfterErrors = published.length;
+
+    // Collapsing unmounts ha-yaml-editor and clears state; subsequent hass updates don't touch unmounted editor.
+    toggle();
+    const afterCollapse = {
+      expanded: panel.expanded,
+      childCount: inputHost.childElementCount,
+      hintHidden: hint.hidden,
+      disabled: button.disabled,
+    };
+    const hassAfterCollapse = window.makeHass({ language: "en" });
+    editor.hass = hassAfterCollapse;
+    const unmountedHassUnchanged = yamlEditor?.hass !== hassAfterCollapse;
+
+    // Create an invalid Content draft and an uncommitted control draft to verify import wipes them cleanly.
+    const contentForm = root.querySelector<FixtureElement>(".content")!;
+    contentForm.dispatchEvent(new CustomEvent("value-changed", {
+      detail: { value: { ...contentForm.data, entity: "" } },
+    }));
+    const configHintWasVisible = !root.querySelector<HTMLElement>(".config-hint")!.hidden;
+    root.querySelector<FixtureElement>(".add-control")!.click();
+    root.querySelector<FixtureElement>(".back-button")!.click();
+
+    // Expand and import a full native Tile config with state_content, features, and prototype pollution keys.
+    toggle();
+    const yamlEditor2 = inputHost.querySelector("ha-yaml-editor")!;
+    const rawImport = JSON.parse(JSON.stringify({
+      type: "tile",
+      entity: "light.desk",
+      name: "Desk Lamp",
+      color: "amber",
+      state_content: ["state", "brightness"],
+      features: [{ type: "toggle" }, { type: "light-brightness" }],
+      tap_action: { action: "toggle" },
+    })) as Record<string, unknown>;
+    Object.defineProperty(rawImport, "__proto__", { value: { polluted: true }, enumerable: true });
+    yamlEditor2.dispatchEvent(new CustomEvent("value-changed", {
+      bubbles: true,
+      composed: true,
+      detail: { isValid: true, value: rawImport },
+    }));
+    button.click();
+
+    const afterMainImport = {
+      config: published.at(-1),
+      panelExpanded: panel.expanded,
+      childCount: inputHost.childElementCount,
+      hintHidden: hint.hidden,
+      configHintHidden: root.querySelector<HTMLElement>(".config-hint")!.hidden,
+      stateRows: root.querySelectorAll(".state-entries .feature").length,
+      controlRows: root.querySelectorAll(".entries .feature").length,
+      missingWarningHidden: root.querySelector<HTMLElement>(".missing-warning")!.hidden,
+      contentEntity: contentForm.data.entity,
+      hasIconEntity: Object.hasOwn(contentForm.data, "icon_entity"),
+      hasTitleEntity: Object.hasOwn(contentForm.data, "title_entity"),
+      polluted: ({} as Record<string, unknown>).polluted,
+    };
+
+    // Exercise additional conversion shapes (string state_content, empty state_content/features, vertical, mixed custom feature).
+    const importYaml = (value: unknown) => {
+      toggle();
+      const ed = inputHost.querySelector("ha-yaml-editor")!;
+      ed.dispatchEvent(new CustomEvent("value-changed", { bubbles: true, composed: true, detail: { isValid: true, value } }));
+      button.click();
+      return published.at(-1);
+    };
+    const stringState = importYaml({ entity: "light.desk", state_content: "state", features: [] });
+    const emptyStatesAndCustom = importYaml({
+      type: "tile",
+      entity: "light.desk",
+      state_content: [],
+      features: [{ type: "toggle" }, { type: "custom:my-feature" }],
+    });
+    const verticalNative = importYaml({
+      type: "tile",
+      entity: "light.desk",
+      vertical: true,
+      features: [{ type: "toggle" }],
+    });
+
+    // Expanding and disconnecting cleans up the mounted editor.
+    toggle();
+    const expandedBeforeRemove = panel.expanded && inputHost.childElementCount === 1;
+    editor.remove();
+    const cleanedOnDisconnect = !panel.expanded && inputHost.childElementCount === 0;
+
+    return {
+      initial, mountedProps, hassUpdatedWhileMounted, leakedValueChanged,
+      syntaxWithMsg, syntaxFallbackEn, syntaxFallbackPt, afterCleared,
+      enErrors, ptLabels, ptErrors, countAfterErrors,
+      afterCollapse, unmountedHassUnchanged, configHintWasVisible,
+      afterMainImport, stringState, emptyStatesAndCustom, verticalNative,
+      expandedBeforeRemove, cleanedOnDisconnect,
+    };
+  });
+
+  assert.equal(result.initial.expanded, false);
+  assert.equal(result.initial.childCount, 0);
+  assert.equal(result.initial.disabled, true);
+  assert.equal(result.initial.heading, "Import from native Tile");
+  assert.match(result.initial.helper!, /YAML.*replaces/i);
+  assert.equal(result.initial.buttonLabel, "Import");
+
+  assert.equal(result.mountedProps.mounted, true);
+  assert.equal(result.mountedProps.sameEditorInstance, true);
+  assert.equal(result.mountedProps.hassForwarded, true);
+  assert.equal(result.mountedProps.autoUpdate, true);
+  assert.equal(result.mountedProps.required, false);
+  assert.equal(result.hassUpdatedWhileMounted, true);
+  assert.equal(result.leakedValueChanged, 0);
+
+  assert.equal(result.syntaxWithMsg.disabled, true);
+  assert.equal(result.syntaxWithMsg.hintHidden, false);
+  assert.equal(result.syntaxWithMsg.hintText, "<img src=x onerror=1> bad indent");
+  assert.equal(result.syntaxWithMsg.hintHtmlChildren, 0);
+  assert.match(result.syntaxFallbackEn!, /YAML or JSON syntax/);
+  assert.match(result.syntaxFallbackPt!, /sintaxe YAML ou JSON/);
+  assert.equal(result.afterCleared.disabled, true);
+  assert.equal(result.afterCleared.hintHidden, true);
+
+  assert.match(result.enErrors[0]!, /valid native Tile/);
+  assert.match(result.enErrors[1]!, /Only native Tile.*entities/);
+  assert.match(result.enErrors[2]!, /valid entity in entity/);
+  assert.match(result.enErrors[3]!, /features_position/);
+  assert.match(result.enErrors[4]!, /state_content/);
+  assert.match(result.enErrors[5]!, /features/);
+
+  assert.equal(result.ptLabels.heading, "Importar de Tile nativo");
+  assert.match(result.ptLabels.helper!, /YAML.*substitui/i);
+  assert.equal(result.ptLabels.buttonLabel, "Importar");
+  assert.equal(result.ptLabels.ariaLabel, "Importar de Tile nativo");
+  assert.match(result.ptErrors[0]!, /Tile nativo.*entities/);
+  assert.match(result.ptErrors[1]!, /features_position/);
+  assert.equal(result.countAfterErrors, 0);
+
+  assert.equal(result.afterCollapse.expanded, false);
+  assert.equal(result.afterCollapse.childCount, 0);
+  assert.equal(result.afterCollapse.hintHidden, true);
+  assert.equal(result.afterCollapse.disabled, true);
+  assert.equal(result.unmountedHassUnchanged, true);
+  assert.equal(result.configHintWasVisible, true);
+
+  assert.deepEqual(result.afterMainImport.config, {
+    type: "custom:multi-entity-tile",
+    entity: "light.desk",
+    name: "Desk Lamp",
+    color: "amber",
+    features_position: "bottom",
+    tap_action: { action: "toggle" },
+    states: [{ entity: "light.desk" }, { entity: "light.desk", attribute: "brightness" }],
+    controls: [{ type: "native", entity: "light.desk", features: [{ type: "toggle" }, { type: "light-brightness" }] }],
+  });
+  assert.equal(result.afterMainImport.panelExpanded, false);
+  assert.equal(result.afterMainImport.childCount, 0);
+  assert.equal(result.afterMainImport.hintHidden, true);
+  assert.equal(result.afterMainImport.configHintHidden, true);
+  assert.equal(result.afterMainImport.stateRows, 2);
+  assert.equal(result.afterMainImport.controlRows, 1);
+  assert.equal(result.afterMainImport.missingWarningHidden, true);
+  assert.equal(result.afterMainImport.contentEntity, "light.desk");
+  assert.equal(result.afterMainImport.hasIconEntity, false);
+  assert.equal(result.afterMainImport.hasTitleEntity, false);
+  assert.equal(result.afterMainImport.polluted, undefined);
+
+  assert.deepEqual(result.stringState, {
+    type: "custom:multi-entity-tile",
+    entity: "light.desk",
+    states: [{ entity: "light.desk" }],
+  });
+  assert.deepEqual(result.emptyStatesAndCustom, {
+    type: "custom:multi-entity-tile",
+    entity: "light.desk",
+    features: [{ type: "toggle" }, { type: "custom:my-feature" }],
+  });
+  assert.deepEqual(result.verticalNative, {
+    type: "custom:multi-entity-tile",
+    entity: "light.desk",
+    vertical: true,
+    controls: [{ type: "native", entity: "light.desk", features: [{ type: "toggle" }] }],
+  });
+  assert.equal(result.expandedBeforeRemove, true);
+  assert.equal(result.cleanedOnDisconnect, true);
+});
+
+test("editor falls back to JSON textarea import when ha-yaml-editor is unavailable", async () => {
+  const isolated = await browser.newPage();
+  if (coverage) await isolated.coverage.startJSCoverage({ resetOnNavigation: false });
+  try {
+    await isolated.addScriptTag({ path: fixture });
+    await isolated.evaluate(() => {
+      const origGet = customElements.get.bind(customElements);
+      customElements.get = ((name: string) => {
+        if (name === "ha-yaml-editor") return undefined;
+        return origGet(name);
+      }) as typeof customElements.get;
+    });
+    await isolated.addScriptTag({ path: modulePath });
+
+    const result = await isolated.evaluate(async () => {
+      const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+      document.body.append(editor);
+      editor.hass = window.makeHass({ language: "en" });
+      editor.setConfig({ entity: "switch.desk", name: "Old" });
+
+      const published: CardConfig[] = [];
+      editor.addEventListener("config-changed", ({ detail }) => published.push(detail.config));
+
+      const root = editor.shadowRoot!;
+      const panel = root.querySelector<FixtureElement>(".import-tile-panel")!;
+      const toggle = () => panel.shadowRoot!.querySelector<HTMLButtonElement>("button")!.click();
+      const inputHost = root.querySelector<HTMLElement>(".import-tile-input")!;
+      const helper = root.querySelector<HTMLElement>(".import-tile-helper")!;
+      const hint = root.querySelector<HTMLElement>(".import-hint")!;
+      const button = root.querySelector<FixtureElement>(".import-tile-btn")!;
+
+      toggle();
+      const textarea = inputHost.querySelector<HTMLTextAreaElement>("textarea.import-yaml-fallback");
+      const hasYamlEditor = Boolean(inputHost.querySelector("ha-yaml-editor"));
+      const enMeta = {
+        mounted: Boolean(textarea),
+        hasYamlEditor,
+        helper: helper.textContent,
+        placeholder: textarea?.placeholder,
+        ariaLabel: textarea?.getAttribute("aria-label"),
+        disabledInitially: button.disabled,
+      };
+
+      const setText = (value: string) => {
+        textarea!.value = value;
+        textarea!.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+
+      // Invalid JSON shows localized error without mutating config.
+      setText("{bad json");
+      const enabledWithText = !button.disabled;
+      button.click();
+      const badJsonEn = hint.textContent;
+
+      // Switch to pt-BR while textarea is mounted.
+      editor.hass = window.makeHass({ language: "pt-BR" });
+      const ptMeta = {
+        helper: helper.textContent,
+        ariaLabel: textarea?.getAttribute("aria-label"),
+      };
+      button.click();
+      const badJsonPt = hint.textContent;
+      const countAfterErrors = published.length;
+
+      // Clearing textarea disables button and hides error.
+      setText("   ");
+      const afterBlank = { disabled: button.disabled, hintHidden: hint.hidden };
+
+      // Valid JSON imports cleanly and collapses panel.
+      setText(JSON.stringify({
+        type: "tile",
+        entity: "light.desk",
+        state_content: "brightness",
+        features_position: "inline",
+        features: [{ type: "toggle" }],
+      }));
+      button.click();
+
+      const afterImport = {
+        config: published.at(-1),
+        expanded: panel.expanded,
+        childCount: inputHost.childElementCount,
+        hintHidden: hint.hidden,
+      };
+      editor.remove();
+      return { enMeta, enabledWithText, badJsonEn, ptMeta, badJsonPt, countAfterErrors, afterBlank, afterImport };
+    });
+
+    assert.equal(result.enMeta.mounted, true);
+    assert.equal(result.enMeta.hasYamlEditor, false);
+    assert.match(result.enMeta.helper!, /JSON.*replaces/i);
+    assert.match(result.enMeta.placeholder!, /"type": "tile"/);
+    assert.equal(result.enMeta.ariaLabel, "Import from native Tile");
+    assert.equal(result.enMeta.disabledInitially, true);
+    assert.equal(result.enabledWithText, true);
+    assert.match(result.badJsonEn!, /YAML or JSON syntax/);
+    assert.match(result.ptMeta.helper!, /JSON.*substitui/i);
+    assert.equal(result.ptMeta.ariaLabel, "Importar de Tile nativo");
+    assert.match(result.badJsonPt!, /sintaxe YAML ou JSON/);
+    assert.equal(result.countAfterErrors, 0);
+    assert.equal(result.afterBlank.disabled, true);
+    assert.equal(result.afterBlank.hintHidden, true);
+    assert.deepEqual(result.afterImport.config, {
+      type: "custom:multi-entity-tile",
+      entity: "light.desk",
+      features_position: "inline",
+      states: [{ entity: "light.desk", attribute: "brightness" }],
+      controls: [{ type: "native", entity: "light.desk", features: [{ type: "toggle" }] }],
+    });
+    assert.equal(result.afterImport.expanded, false);
+    assert.equal(result.afterImport.childCount, 0);
+    assert.equal(result.afterImport.hintHidden, true);
+  } finally {
+    if (coverage) coverage.addEntries(await isolated.coverage.stopJSCoverage());
+    await isolated.close();
+  }
+});

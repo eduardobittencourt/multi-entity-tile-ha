@@ -1,8 +1,9 @@
 import { attachColors } from "./state-colors.ts";
 import type {
-  CardConfig, HomeAssistant, FeatureConfig, FeatureColumns, HAElement, EditorEntry, FormDraft, StateConfig,
-  ControlConfig, ControlDraft, ControlKind, NativeControl, StateEntry, ControlEntry,
+  CardConfig, HomeAssistant, FeatureConfig, FeatureColumns, HAElement, HAYamlEditorElement, HAYamlEditorEventDetail,
+  EditorEntry, FormDraft, StateConfig, ControlConfig, ControlDraft, ControlKind, NativeControl, StateEntry, ControlEntry,
 } from "../types.ts";
+import { convertNativeTileConfig, parseTileImportText } from "../import-tile.ts";
 import {
   isEntityId, isFeatureColumns, isStateValueHidden, nativeFeatureType, validateState, validateConfig, validateControl, sameConfig,
   featurePosition,
@@ -126,6 +127,11 @@ export class MultiEntityTileEditor extends HTMLElement {
   readonly #interactionsForm: HAElement;
   readonly #featuresForm: HAElement;
   readonly #previewForm: HAElement;
+  readonly #importPanel: HAElement;
+  readonly #importHelper: HAElement;
+  readonly #importInputHost: HAElement;
+  readonly #importHint: HAElement;
+  readonly #importButton: HAElement;
   readonly #hint: HAElement;
   readonly #missingWarning: HAElement;
   readonly #missingWarningText: HAElement;
@@ -137,6 +143,12 @@ export class MultiEntityTileEditor extends HTMLElement {
   #contentDraft: FormDraft | undefined;
   #editing: EditorEntry | null = null;
   #previewConditions = false;
+  #importYamlEditor: HAYamlEditorElement | undefined;
+  #importFallback: HTMLTextAreaElement | undefined;
+  #importValue: unknown;
+  #importFallbackText = "";
+  #importHasInput = false;
+  #importSyntaxValid = true;
   readonly #pool: ConditionPool;
 
   constructor() {
@@ -155,6 +167,11 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#interactionsForm = requiredElement(root, ".interactions");
     this.#featuresForm = requiredElement(root, ".features-form");
     this.#previewForm = requiredElement(root, ".preview-conditions");
+    this.#importPanel = requiredElement(root, ".import-tile-panel");
+    this.#importHelper = requiredElement(root, ".import-tile-helper");
+    this.#importInputHost = requiredElement(root, ".import-tile-input");
+    this.#importHint = requiredElement(root, ".import-hint");
+    this.#importButton = requiredElement(root, ".import-tile-btn");
     this.#hint = requiredElement(root, ".config-hint");
     this.#missingWarning = requiredElement(root, ".missing-warning");
     this.#missingWarningText = requiredElement(root, ".missing-warning-text");
@@ -253,6 +270,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       this.#openEntry(entry);
     });
     this.#backButton.addEventListener("click", () => this.#closeEntry({ restoreFocus: true }));
+    this.#setupImportPanel();
     this.#applyLanguage();
   }
 
@@ -267,8 +285,130 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#previewConditions = false;
     this.#previewForm.data = { preview_conditions: false };
     setLiveConditionPreview(this, undefined);
+    this.#resetImportPanel();
+    this.#importPanel.expanded = false;
     this.#clearRowVisibilityObservers(this.#stateEntries);
     this.#clearRowVisibilityObservers(this.#entries);
+  }
+
+  #setupImportPanel() {
+    this.#syncImportButton();
+    this.#importPanel.addEventListener("expanded-will-change", (event) => {
+      if (event.detail.expanded) this.#mountImportInput();
+      else this.#resetImportPanel();
+    });
+    this.#importButton.addEventListener("click", () => this.#importTile());
+  }
+
+  #mountImportInput() {
+    if (this.#importYamlEditor || this.#importFallback) return;
+    this.#clearImportError();
+    if (customElements.get("ha-yaml-editor")) {
+      const editor = document.createElement("ha-yaml-editor");
+      editor.hass = this.#hass;
+      editor.autoUpdate = true;
+      editor.required = false;
+      editor.addEventListener("value-changed", (event) => {
+        event.stopPropagation();
+        this.#handleYamlImportChange(event.detail);
+      });
+      this.#importYamlEditor = editor;
+      this.#importInputHost.replaceChildren(editor);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.className = "import-yaml-fallback";
+      textarea.addEventListener("input", () => this.#handleFallbackImportInput(textarea.value));
+      this.#importFallback = textarea;
+      this.#importInputHost.replaceChildren(textarea);
+    }
+    this.#localizeImportPanel();
+    this.#syncImportButton();
+  }
+
+  #handleYamlImportChange(detail: HAYamlEditorEventDetail | undefined) {
+    const valid = detail?.isValid !== false;
+    this.#importSyntaxValid = valid;
+    if (!valid) {
+      this.#importHasInput = true;
+      this.#importValue = undefined;
+      this.#showImportError(detail?.errorMsg || getStrings(this.#lang).errors.invalid_tile_import_syntax);
+      this.#syncImportButton();
+      return;
+    }
+    this.#importValue = detail?.value;
+    this.#importHasInput = detail?.value !== undefined && detail?.value !== null && detail?.value !== "";
+    this.#clearImportError();
+    this.#syncImportButton();
+  }
+
+  #handleFallbackImportInput(text: string) {
+    this.#importFallbackText = text;
+    this.#importHasInput = text.trim().length > 0;
+    this.#importSyntaxValid = true;
+    this.#clearImportError();
+    this.#syncImportButton();
+  }
+
+  #showImportError(message: string) {
+    this.#importHint.textContent = message;
+    this.#importHint.hidden = false;
+  }
+
+  #clearImportError() {
+    this.#importHint.textContent = "";
+    this.#importHint.hidden = true;
+  }
+
+  #syncImportButton() {
+    const disabled = !this.#importHasInput || !this.#importSyntaxValid;
+    this.#importButton.disabled = disabled;
+    this.#importButton.toggleAttribute("disabled", disabled);
+  }
+
+  #resetImportPanel() {
+    this.#importYamlEditor = undefined;
+    this.#importFallback = undefined;
+    this.#importValue = undefined;
+    this.#importFallbackText = "";
+    this.#importHasInput = false;
+    this.#importSyntaxValid = true;
+    this.#importInputHost.replaceChildren();
+    this.#clearImportError();
+    this.#localizeImportPanel();
+    this.#syncImportButton();
+  }
+
+  #localizeImportPanel() {
+    const { ui } = getStrings(this.#lang);
+    const root = this.shadowRoot!;
+    this.#importPanel.setAttribute("aria-label", ui.import_tile_heading);
+    requiredElement(root, ".import-tile-heading").textContent = ui.import_tile_heading;
+    this.#importHelper.textContent = this.#importFallback ? ui.import_tile_fallback_helper : ui.import_tile_helper;
+    requiredElement(root, ".import-tile-btn-label").textContent = ui.import_tile_action;
+    if (this.#importFallback) {
+      this.#importFallback.placeholder = ui.import_tile_placeholder;
+      this.#importFallback.setAttribute("aria-label", ui.import_tile_heading);
+    }
+  }
+
+  #importTile() {
+    if (this.#importButton.disabled) return;
+    try {
+      const raw = this.#importFallback
+        ? parseTileImportText(this.#importFallbackText, this.#lang)
+        : this.#importValue;
+      const imported = convertNativeTileConfig(raw, this.#lang);
+      this.#applyConfig(imported, { forceRebuild: true });
+      this.#resetImportPanel();
+      this.#importPanel.expanded = false;
+      this.dispatchEvent(new CustomEvent("config-changed", {
+        bubbles: true,
+        composed: true,
+        detail: { config: structuredClone(imported) },
+      }));
+    } catch (error) {
+      this.#showImportError(error instanceof Error ? error.message : String(error));
+    }
   }
 
   #applyLanguage() {
@@ -289,6 +429,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#syncFeaturesForm();
     this.#previewForm.schema = [{ name: "preview_conditions", selector: { boolean: {} } }];
     this.#syncPreviewToggle();
+    this.#localizeImportPanel();
     for (const entry of this.#stateEntries) {
       this.#localizeRowChrome(entry);
       entry.form.schema = stateSchema();
@@ -483,8 +624,12 @@ export class MultiEntityTileEditor extends HTMLElement {
   setConfig(config: unknown) {
     if (this.#config && sameConfig(config, this.#config)) return;
     validateConfig(config, this.#lang);
-    const keepStates = sameConfig(config.states, this.#config?.states);
-    const keepEntries = sameConfig(config.controls, this.#config?.controls);
+    this.#applyConfig(config);
+  }
+
+  #applyConfig(config: CardConfig, { forceRebuild = false } = {}) {
+    const keepStates = !forceRebuild && sameConfig(config.states, this.#config?.states);
+    const keepEntries = !forceRebuild && sameConfig(config.controls, this.#config?.controls);
     this.#config = structuredClone(config);
     this.#contentDraft = undefined;
     this.#form.schema = contentSchema(config, this.#hass, this.#lang);
@@ -532,6 +677,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     this.#interactionsForm.hass = hass;
     this.#featuresForm.hass = hass;
     this.#previewForm.hass = hass;
+    if (this.#importYamlEditor) this.#importYamlEditor.hass = hass;
     const refreshed = langChanged || localizeChanged;
     if (refreshed) this.#applyLanguage();
     else if (servicesChanged && this.#config) {

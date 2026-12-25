@@ -106,6 +106,20 @@ const localeTable = {
       "Automatic uses up to 3 columns below the header in inline mode, or 1 column in bottom and vertical layouts.",
       "Automático usa até 3 colunas abaixo do cabeçalho no modo em linha, ou 1 coluna nos layouts inferior e vertical.",
     ],
+    import_tile_heading: ["Import from native Tile", "Importar de Tile nativo"],
+    import_tile_helper: [
+      "Paste a native Tile card YAML configuration. Importing replaces this card's current settings until you save or cancel.",
+      "Cole o YAML de um card Tile nativo. A importação substitui as configurações atuais deste card até você salvar ou cancelar.",
+    ],
+    import_tile_fallback_helper: [
+      "Paste a native Tile card configuration as JSON. Importing replaces this card's current settings until you save or cancel.",
+      "Cole a configuração de um card Tile nativo em JSON. A importação substitui as configurações atuais deste card até você salvar ou cancelar.",
+    ],
+    import_tile_placeholder: [
+      '{"type": "tile", "entity": "light.living_room"}',
+      '{"type": "tile", "entity": "light.living_room"}',
+    ],
+    import_tile_action: ["Import", "Importar"],
   },
   errors: {
     tile_load: [
@@ -184,6 +198,26 @@ const localeTable = {
     pending_replacement: [
       "Choose a feature for the new entity. The previous control stays on the card.",
       "Escolha um recurso para a nova entidade. O controle anterior continua no card.",
+    ],
+    invalid_tile_import: [
+      "Provide a valid native Tile configuration.",
+      "Informe uma configuração válida de Tile nativo.",
+    ],
+    invalid_tile_import_type: [
+      (type: string) => `Only native Tile configurations are supported (found type: ${type}).`,
+      (type: string) => `Apenas configurações de Tile nativo são suportadas (tipo encontrado: ${type}).`,
+    ],
+    invalid_tile_import_field: [
+      (field: string) => `Provide a valid value in ${field}.`,
+      (field: string) => `Informe um valor válido em ${field}.`,
+    ],
+    invalid_tile_state_content: [
+      "Provide a non-empty string or list of non-empty strings in state_content.",
+      "Informe uma string não vazia ou uma lista de strings não vazias em state_content.",
+    ],
+    invalid_tile_import_syntax: [
+      "Provide valid YAML or JSON syntax before importing.",
+      "Informe uma sintaxe YAML ou JSON válida antes de importar.",
     ],
   },
 };
