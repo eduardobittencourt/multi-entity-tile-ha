@@ -4371,8 +4371,7 @@ test("fallback skips indeterminate colors and restores current conditions after 
     card.hass = hass;
     document.body.append(card);
     await customElements.whenDefined("multi-entity-tile-renderer");
-    const info = card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot;
-    const color = () => info.querySelector("state-display")?.style.color ?? "hidden";
+    const color = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelector("state-display")?.style.color ?? "hidden";
     const first = color();
     card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
     const hidden = color();
@@ -4380,9 +4379,15 @@ test("fallback skips indeterminate colors and restores current conditions after 
     const preview = color();
     card.preview = false;
     card.hass = hass;
-    return [first, hidden, preview, color()];
+    const restored = color();
+    card.setConfig({
+      entity,
+      states: [{ entity: "sensor.missing", color: "#00f", color_rules: [{ conditions: gate, color: "#f00" }] }],
+    });
+    const missingDefault = color();
+    return [first, hidden, preview, restored, missingDefault];
   });
-  assert.deepEqual(result, ["rgb(0, 255, 0)", "hidden", "rgb(0, 0, 255)", "rgb(0, 255, 0)"]);
+  assert.deepEqual(result, ["rgb(0, 255, 0)", "hidden", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(0, 0, 255)"]);
 });
 
 test("state colors editor manages HA condition rules, active indicator, missing warnings and cleanup", async () => {

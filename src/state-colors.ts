@@ -98,6 +98,7 @@ export function cssColor(color: unknown) {
 }
 
 export function activeColorRule(rules: ColorRule[] | undefined, value: unknown, results?: readonly boolean[]) {
+  if (value === undefined) return -1;
   return rules?.findIndex((rule, index) => rule.conditions ? results?.[index] === true : matches(rule, value)) ?? -1;
 }
 

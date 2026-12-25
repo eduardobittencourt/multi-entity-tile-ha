@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { displayedValue, validateState } from "../src/config.ts";
 import { collectEntryEntityRefs } from "../src/editor/missing-entities.ts";
-import { colorNames, stateColor, validRule, type ColorRule } from "../src/state-colors.ts";
+import { activeColorRule, colorNames, stateColor, validRule, type ColorRule } from "../src/state-colors.ts";
 import type { StateConfig } from "../src/types.ts";
 
 test("state colors validate the palette, hex and one complete operator per rule", () => {
@@ -65,10 +65,13 @@ test("condition rules require a nonempty list and compete with comparisons in or
   // @ts-expect-error HA conditions and simple comparisons are mutually exclusive.
   const ambiguous: ColorRule = { ...rule, eq: "on" };
   assert.equal(validRule(ambiguous), false);
-  const config: StateConfig = { entity: "light.desk", color_rules: [rule, { eq: "on", color: "#def" }] };
+  const config: StateConfig = { entity: "light.desk", color: "#00f", color_rules: [rule, { eq: "on", color: "#def" }] };
   assert.equal(stateColor(config, "on", [true]), "#abc");
+  assert.equal(stateColor(config, "", [true]), "#abc");
   assert.equal(stateColor(config, "on", [false]), "#def");
-  assert.equal(stateColor(config, "off"), "");
+  assert.equal(stateColor(config, "off"), "#00f");
+  assert.equal(activeColorRule(config.color_rules, undefined, [true]), -1);
+  assert.equal(stateColor(config, undefined, [true]), "#00f");
   assert.deepEqual(
     collectEntryEntityRefs({
       entity: "light.desk",
