@@ -1,10 +1,13 @@
-import type { FormDraft, HAElement, Language, StateEntry } from "../types.ts";
-import { colorNames, cssColor, decimal, type Operator } from "../state-colors.ts";
+import type { ConditionPool } from "../visibility/pool.ts";
+import { displayedValue, isEntityId, sameConfig } from "../config.ts";
+import { loadVisibilityEditor } from "./visibility-loader.ts";
+import type { VisibilityCondition, FormDraft, HAElement, Language, StateEntry } from "../types.ts";
+import { validRule, activeColorRule, colorNames, cssColor, decimal, type Operator } from "../state-colors.ts";
 import { getStrings } from "../localization.ts";
 
 type RuleDraft = Record<string, unknown>;
 type Update = (draft: FormDraft) => void;
-const operators: Operator[] = ["eq", "ne", "below", "above", "lte", "gte", "between", "contains"];
+const operators: Operator[] = ["eq", "ne", "below", "above", "lte", "gte", "between", "contains", "conditions"];
 
 function action(name: string, label: string, click?: () => void) {
   const button = document.createElement("button");
@@ -69,7 +72,36 @@ function values(rule: RuleDraft, op: Operator, lang: Language, save: () => void)
   })];
 }
 
-function renderColors(body: HTMLElement, draft: FormDraft, lang: Language, update: Update) {
+async function attachConditions(container: HTMLElement, entry: StateEntry, rule: RuleDraft, save: () => void, lang: Language) {
+  const ready = await loadVisibilityEditor();
+  if (!entry.detail.contains(container)) return;
+  if (!ready) {
+    container.textContent = getStrings(lang).errors.visibility_editor_load;
+    return;
+  }
+  const picker = document.createElement("hui-card-visibility-editor");
+  picker.entityId = entry.form.data.entity;
+  picker.hass = entry.form.hass;
+  picker.config = { visibility: structuredClone(rule.conditions as VisibilityCondition[]) };
+  picker.addEventListener("value-changed", (event) => {
+    event.stopPropagation();
+    if (!entry.detail.contains(picker)) return;
+    rule.conditions = structuredClone(event.detail.value?.visibility ?? []);
+    if (!sameConfig(picker.config.visibility, rule.conditions)) {
+      picker.config = { visibility: event.detail.value?.visibility ?? [] };
+    }
+    save();
+  });
+  container.append(picker);
+}
+
+function newOperand(op: string) {
+  if (op === "between") return ["", ""];
+  return op === "conditions" ? [] : "";
+}
+
+function renderColors(body: HTMLElement, entry: StateEntry, lang: Language, update: Update) {
+  const draft = entry.form.data;
   const { ui } = getStrings(lang);
   const palette = document.createElement("datalist");
   palette.id = "state-palette";
@@ -85,8 +117,8 @@ function renderColors(body: HTMLElement, draft: FormDraft, lang: Language, updat
     update({ color: base.value || undefined, color_rules: rules.length ? structuredClone(rules) : undefined } as FormDraft);
   }
   function refresh() {
-    save();
     list.replaceChildren(...rules.map((rule, index) => row(rule, index)));
+    save();
   }
   function move(from: number, to: number) {
     const item = rules[from];
@@ -117,11 +149,17 @@ function renderColors(body: HTMLElement, draft: FormDraft, lang: Language, updat
     for (const key of operators) select.append(new Option(ui[key], key));
     select.value = op;
     select.addEventListener("change", () => {
-      rules[index] = { color: rule.color, [select.value]: select.value === "between" ? ["", ""] : "" };
+      rules[index] = { color: rule.color, [select.value]: newOperand(select.value) };
       refresh();
       list.children[index]?.querySelector("select")?.focus();
     });
-    el.append(handle, select, ...values(rule, op, lang, save),
+    const active = document.createElement("span");
+    active.className = "active-rule";
+    active.textContent = ui.color_active;
+    active.hidden = true;
+    el.append(handle, select);
+    if (op !== "conditions") el.append(...values(rule, op, lang, save));
+    el.append(active,
       colorInput(ui.color_rule, rule.color, (value) => { rule.color = value; save(); }),
       action("duplicate-rule", ui.color_duplicate, () => {
         rules.splice(index + 1, 0, structuredClone(rule));
@@ -131,6 +169,12 @@ function renderColors(body: HTMLElement, draft: FormDraft, lang: Language, updat
         rules.splice(index, 1);
         refresh();
       }));
+    if (op === "conditions") {
+      const container = document.createElement("div");
+      container.className = "color-conditions";
+      el.append(container);
+      void attachConditions(container, entry, rule, save, lang);
+    }
     return el;
   }
   list.append(...rules.map((rule, index) => row(rule, index)));
@@ -143,7 +187,55 @@ function renderColors(body: HTMLElement, draft: FormDraft, lang: Language, updat
   }));
 }
 
-export function attachColors(entry: StateEntry, language: () => Language, update: Update) {
+function bindActiveRule(entry: StateEntry, body: HTMLElement, pool: ConditionPool) {
+  let subscriptions: (ReturnType<ConditionPool["watch"]> | undefined)[] = [];
+  let key: string | undefined;
+  function refreshActive() {
+    const { entity, color_rules: rules, attribute } = entry.form.data;
+    const hass = entry.form.hass;
+    const value = entity ? displayedValue({ attribute }, hass?.states[entity]) : undefined;
+    const active = hass && rules?.every(validRule)
+      ? activeColorRule(rules, value, subscriptions.map((item) => !!item?.visible)) : -1;
+    body.querySelectorAll<HTMLElement>(".active-rule").forEach((badge, index) => {
+      if (badge.hidden === (index === active)) badge.hidden = index !== active;
+    });
+  }
+  function clear() {
+    for (const item of subscriptions) item?.release();
+    subscriptions = [];
+    key = undefined;
+  }
+  entry.releaseColors = () => {
+    clear();
+    entry.syncColorHass = undefined;
+  };
+  function syncHass(valueChanged: boolean) {
+    for (const picker of body.querySelectorAll("hui-card-visibility-editor")) picker.hass = entry.form.hass;
+    if (valueChanged) refreshActive();
+  }
+  entry.syncColors = () => {
+    if (!body.isConnected || !body.childElementCount) return;
+    const { entity, color_rules: rules } = entry.form.data;
+    entry.syncColorHass = syncHass;
+    for (const picker of body.querySelectorAll("hui-card-visibility-editor")) {
+      if (picker.entityId !== entity) picker.entityId = entity;
+      if (picker.hass !== entry.form.hass) picker.hass = entry.form.hass;
+    }
+    const groups = rules?.map((rule) => validRule(rule) ? rule.conditions : undefined) ?? [];
+    const next = JSON.stringify([entity, groups]);
+    if (next !== key) {
+      clear();
+      key = next;
+      if (isEntityId(entity)) {
+        subscriptions = groups.map((conditions) =>
+          conditions && pool.watch(conditions, entity, entry.form.hass, () => refreshActive()));
+      }
+    }
+    refreshActive();
+  };
+}
+
+export function attachColors(entry: StateEntry, pool: ConditionPool, language: () => Language, update: Update) {
   const panel = document.createElement("ha-expansion-panel") as HAElement;
   panel.className = "state-colors";
   panel.setAttribute("outlined", "");
@@ -153,9 +245,16 @@ export function attachColors(entry: StateEntry, language: () => Language, update
   body.className = "panel-content";
   panel.append(header, body);
   entry.form.after(panel);
-  const render = () => renderColors(body, entry.form.data, language(), update);
+  const render = () => {
+    if (!entry.syncColors) bindActiveRule(entry, body, pool);
+    renderColors(body, entry, language(), update);
+    entry.syncColors?.();
+  };
   panel.addEventListener("expanded-will-change", (event) => {
-    if (event.detail.expanded && !body.childElementCount) render();
+    if (!event.detail.expanded) {
+      entry.releaseColors?.();
+      body.replaceChildren();
+    } else if (!body.childElementCount) render();
   });
   entry.localizeColors = () => {
     header.textContent = getStrings(language()).ui.color_heading;

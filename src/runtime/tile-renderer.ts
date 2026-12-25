@@ -48,6 +48,7 @@ function configureMoreInfo(tile: CardConfig, options: CardConfig, moreInfoEntity
 // Adapter for the native Tile, whose layout and render tree are internal to HA.
 function createTileRenderer(Tile: NativeTileConstructor) {
   return class extends Tile {
+    colorResults = new WeakMap<StateConfig, boolean[]>();
     #sources: TileSources | undefined;
     #stateLine: HTMLElement | undefined;
     #stateFields: { display: HAElement; source: StateConfig; color?: string }[] = [];
@@ -159,11 +160,22 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         if (field.color !== undefined && display.stateObj === obj) continue;
         display.stateObj = obj;
         if (!source.color && !source.color_rules?.length) continue;
-        const color = stateColor(source, displayedValue(source, obj));
-        if (field.color !== color) {
-          display.style.color = color;
-          field.color = color;
-        }
+        this.#applyColor(field);
+      }
+    }
+
+    refreshColors(changed: Set<StateConfig>) {
+      for (const field of this.#stateFields) {
+        if (changed.has(field.source)) this.#applyColor(field);
+      }
+    }
+
+    #applyColor(field: { display: HAElement; source: StateConfig; color?: string }) {
+      const { display, source } = field;
+      const color = stateColor(source, displayedValue(source, display.stateObj), this.colorResults.get(source));
+      if (field.color !== color) {
+        display.style.color = color;
+        field.color = color;
       }
     }
   };

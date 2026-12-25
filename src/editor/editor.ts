@@ -20,28 +20,9 @@ import {
   localizedVisibilityLabel,
 } from "../localization.ts";
 import { setLiveConditionPreview } from "../runtime/preview-conditions.ts";
-import { visibilityTag } from "../tags.ts";
-import { collectVisibilityMeta, commonHassChanged, visibilityEntitiesChanged } from "../visibility/dependencies.ts";
-import { registerVisibilityObserver } from "../visibility/observer.ts";
-
-let visibilityEditorLoader: Promise<boolean> | undefined;
-
-function loadVisibilityEditor() {
-  if (customElements.get("hui-card-visibility-editor")) return Promise.resolve(true);
-  visibilityEditorLoader ??= (async () => {
-    if (typeof window.loadCardHelpers !== "function") return false;
-    const helpers = await window.loadCardHelpers();
-    helpers.createCardElement({ type: "conditional", conditions: [], card: { type: "tile", entity: "sun.sun" } });
-    await customElements.whenDefined("hui-conditional-card");
-    const Conditional = customElements.get("hui-conditional-card") as (CustomElementConstructor & { getConfigElement?(): Promise<HTMLElement> }) | undefined;
-    if (typeof Conditional?.getConfigElement === "function") await Conditional.getConfigElement();
-    return Boolean(customElements.get("hui-card-visibility-editor"));
-  })().catch(() => {
-    visibilityEditorLoader = undefined;
-    return false;
-  });
-  return visibilityEditorLoader;
-}
+import { commonHassChanged } from "../visibility/dependencies.ts";
+import { ConditionPool } from "../visibility/pool.ts";
+import { loadVisibilityEditor } from "./visibility-loader.ts";
 
 function entryDraft(value: FormDraft) {
   const draft = { ...value };
@@ -150,10 +131,12 @@ export class MultiEntityTileEditor extends HTMLElement {
   #contentDraft: FormDraft | undefined;
   #editing: EditorEntry | null = null;
   #previewConditions = false;
+  readonly #pool: ConditionPool;
 
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
+    this.#pool = new ConditionPool(root);
     root.append(document.importNode(this.#templates.editorTemplate.content, true));
     this.#mainView = requiredElement(root, ".main-view");
     this.#subView = requiredElement(root, ".sub-view");
@@ -269,6 +252,7 @@ export class MultiEntityTileEditor extends HTMLElement {
   connectedCallback() {
     for (const entry of this.#stateEntries) this.#syncRowVisibility(entry);
     for (const entry of this.#entries) this.#syncRowVisibility(entry);
+    if (this.#editing?.scope === "state") this.#editing.syncColors?.();
     if (this.#previewConditions) this.#syncPreviewToggle();
   }
 
@@ -377,18 +361,20 @@ export class MultiEntityTileEditor extends HTMLElement {
   #clearRowVisibilityObserver(entry: EditorEntry) {
     const current = entry.visibilityObserver;
     if (!current) return;
-    current.element.onChange = undefined;
-    current.element.remove();
+    current.release();
     entry.visibilityObserver = undefined;
   }
 
   #clearRowVisibilityObservers(entries: readonly EditorEntry[]) {
-    for (const entry of entries) this.#clearRowVisibilityObserver(entry);
+    for (const entry of entries) {
+      this.#clearRowVisibilityObserver(entry);
+      if (entry.scope === "state") entry.releaseColors?.();
+    }
   }
 
   #isRowHidden(entry: EditorEntry): boolean {
     if (!this.#hass) return false;
-    if (entry.visibilityObserver && !entry.visibilityObserver.element.visible) return true;
+    if (entry.visibilityObserver && !entry.visibilityObserver.visible) return true;
     if (entry.scope !== "state") return false;
     const data = entry.form.data;
     return isEntityId(data.entity) && isStateValueHidden(data, this.#hass.states[data.entity]);
@@ -408,34 +394,14 @@ export class MultiEntityTileEditor extends HTMLElement {
       this.#updateRowHiddenState(entry);
       return;
     }
-    const native = registerVisibilityObserver();
-    const meta = collectVisibilityMeta(visibility, isEntityId(data.entity) ? data.entity : "", native);
-    const key = JSON.stringify([meta.entity, visibility]);
+    const entity = isEntityId(data.entity) ? data.entity : "";
+    const key = JSON.stringify([entity, visibility]);
     if (entry.visibilityObserver?.key !== key) {
       this.#clearRowVisibilityObserver(entry);
-      const element = document.createElement(visibilityTag);
-      element.hidden = true;
-      this.shadowRoot!.append(element);
-      element.configure(visibility, meta.entity);
-      if (this.#hass) element.hass = this.#hass;
-      element.onChange = () => this.#updateRowHiddenState(entry);
-      entry.visibilityObserver = { key, element, dependencies: meta.dependencies };
+      const subscription = this.#pool.watch(visibility, entity, this.#hass, () => this.#updateRowHiddenState(entry));
+      entry.visibilityObserver = { key, get visible() { return subscription.visible; }, release: subscription.release };
     }
     this.#updateRowHiddenState(entry);
-  }
-
-  #syncRowObserverHass(
-    entry: EditorEntry,
-    previous: HomeAssistant | undefined,
-    hass: HomeAssistant | undefined,
-    commonChanged: boolean,
-  ) {
-    const observer = entry.visibilityObserver;
-    if (!observer) return;
-    if (commonChanged || (previous && hass && visibilityEntitiesChanged(observer.dependencies, previous, hass))) {
-      observer.element.hass = hass;
-      this.#updateRowHiddenState(entry);
-    }
   }
 
   #syncStatesPanel() {
@@ -454,8 +420,10 @@ export class MultiEntityTileEditor extends HTMLElement {
   }
 
   #openEntry(entry: EditorEntry) {
+    if (this.#editing?.scope === "state") this.#editing.releaseColors?.();
     this.#editing = entry;
     this.#subBody.replaceChildren(entry.detail);
+    if (entry.scope === "state") entry.syncColors?.();
     this.#mainView.hidden = true;
     this.#subView.hidden = false;
     if (entry.scope === "control") this.#describe(entry, entry.form.data);
@@ -465,6 +433,7 @@ export class MultiEntityTileEditor extends HTMLElement {
 
   #closeEntry({ restoreFocus = false } = {}) {
     const previous = this.#editing;
+    if (previous?.scope === "state") previous.releaseColors?.();
     this.#editing = null;
     this.#subView.hidden = true;
     this.#subBody.replaceChildren();
@@ -539,6 +508,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     if (!refreshed && trackedEntitiesExistenceChanged(this.#trackedEntityIds, previous?.states, hass?.states)) {
       this.#syncMissingEntities();
     }
+    this.#pool.update(previous, hass, commonChanged);
     this.#syncStatesHass(previous, hass, refreshed, commonChanged);
     this.#syncControlsHass(previous, hass, refreshed, servicesChanged, commonChanged);
   }
@@ -552,9 +522,12 @@ export class MultiEntityTileEditor extends HTMLElement {
     for (const entry of this.#stateEntries) {
       entry.form.hass = hass;
       if (entry.visibilityEditor) entry.visibilityEditor.hass = hass;
-      this.#syncRowObserverHass(entry, previous, hass, commonChanged);
+      if (commonChanged && entry.visibilityObserver) this.#updateRowHiddenState(entry);
       const data = entry.form.data;
       const entity = data.entity;
+      if (entry === this.#editing) {
+        entry.syncColorHass?.(commonChanged || Boolean(entity && previous?.states[entity] !== hass?.states[entity]));
+      }
       if ((data.hide_unknown || data.hide_unavailable) &&
           (commonChanged || (entity && previous?.states[entity] !== hass?.states[entity]))) {
         this.#updateRowHiddenState(entry);
@@ -576,7 +549,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       entry.form.hass = hass;
       if (entry.featureEditor) entry.featureEditor.hass = hass;
       if (entry.visibilityEditor) entry.visibilityEditor.hass = hass;
-      this.#syncRowObserverHass(entry, previous, hass, commonChanged);
+      if (commonChanged && entry.visibilityObserver) this.#updateRowHiddenState(entry);
       if (!refreshed && entry.kind === "toggle" && servicesChanged) {
         entry.form.schema = controlSchema(entry.kind, hass?.services, this.#lang);
       }
@@ -655,7 +628,7 @@ export class MultiEntityTileEditor extends HTMLElement {
       const { visibility, color, color_rules } = form.data;
       this.#updateStateEntry(entry, { visibility, color, color_rules, ...event.detail.value });
     });
-    attachColors(entry, () => this.#lang, (patch) => this.#updateStateEntry(entry, { ...form.data, ...patch }));
+    attachColors(entry, this.#pool, () => this.#lang, (patch) => this.#updateStateEntry(entry, { ...form.data, ...patch }));
     this.#bindRowActions(entry, {
       entries: this.#stateEntries,
       list: this.#stateList,
@@ -719,6 +692,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     if (entry.visibilityEditor) syncVisibilityEditor(entry.visibilityEditor, state);
     const hint = requiredElement(entry.detail, ".hint");
     entry.form.data = state;
+    entry.syncColors?.();
     this.#describeState(entry, state);
     this.#syncRowVisibility(entry);
     try {

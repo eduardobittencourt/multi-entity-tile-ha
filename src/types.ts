@@ -194,6 +194,8 @@ export interface NativeTileConstructor {
   getConfigElement(): Promise<HTMLElement>;
 }
 export interface TileRenderer extends NativeTile {
+  colorResults: WeakMap<StateConfig, boolean[]>;
+  refreshColors(changed: Set<StateConfig>): void;
   configure(config: CardConfig, dynamicStates?: boolean): void;
   setVisibleStates(states: StateConfig[], hass: HomeAssistant | undefined): void;
 }
@@ -212,8 +214,8 @@ export interface ConditionalElement extends HTMLElement {
 }
 export interface RowVisibilityObserver {
   key: string;
-  element: VisibilityObserver;
-  dependencies: VisibilityDependencies;
+  readonly visible: boolean;
+  release(): void;
 }
 interface EditorRow {
   row: HAElement;
@@ -226,6 +228,9 @@ interface EditorRow {
 export interface StateEntry extends EditorRow {
   scope: "state";
   localizeColors?: () => void;
+  syncColors?: () => void;
+  syncColorHass?: (valueChanged: boolean) => void;
+  releaseColors?: () => void;
   committed?: StateConfig;
 }
 export interface ControlEntry extends EditorRow {
@@ -236,12 +241,6 @@ export interface ControlEntry extends EditorRow {
 }
 export type EditorEntry = StateEntry | ControlEntry;
 export interface VisibilityDependencies { entityIds: string[]; hasLocation: boolean; trackAllZones: boolean }
-export interface VisibilityGroup {
-  visibility: VisibilityCondition[];
-  entity?: string;
-  indices: number[];
-  dependencies: VisibilityDependencies;
-}
 export type Language = "en" | "pt-BR";
 
 declare global {

@@ -1,3 +1,5 @@
+import type { VisibilityCondition } from "./types.ts";
+
 export const colorNames = [
   "primary", "accent", "secondary", "success", "warning", "error", "info",
   "red", "pink", "purple", "deep-purple", "indigo", "blue", "light-blue", "cyan", "teal",
@@ -6,6 +8,7 @@ export const colorNames = [
 ] as const;
 export type StateColor = typeof colorNames[number] | `#${string}`;
 type Operands = {
+  conditions: VisibilityCondition[];
   eq: string | number | boolean;
   ne: string | number | boolean;
   contains: string;
@@ -37,6 +40,8 @@ export function validRule(rule: unknown): rule is ColorRule {
   const op = keys[0]!;
   const value = record[op];
   switch (op) {
+    case "conditions": return Array.isArray(value) && value.length > 0 &&
+      value.every((item) => item && typeof item === "object" && !Array.isArray(item));
     case "eq": case "ne": return scalar(value) && value !== "";
     case "contains": return typeof value === "string" && !!value;
     case "below": case "above": case "lte": case "gte": return Number.isFinite(value);
@@ -92,6 +97,11 @@ export function cssColor(color: unknown) {
   return `var(--${variable}-color, ${defaults[color]})`;
 }
 
-export function stateColor(state: { color?: StateColor; color_rules?: ColorRule[] }, value: unknown) {
-  return cssColor(state.color_rules?.find((rule) => matches(rule, value))?.color ?? state.color);
+export function activeColorRule(rules: ColorRule[] | undefined, value: unknown, results?: readonly boolean[]) {
+  return rules?.findIndex((rule, index) => rule.conditions ? results?.[index] === true : matches(rule, value)) ?? -1;
+}
+
+export function stateColor(state: { color?: StateColor; color_rules?: ColorRule[] }, value: unknown, results?: readonly boolean[]) {
+  const index = activeColorRule(state.color_rules, value, results);
+  return cssColor(state.color_rules?.[index]?.color ?? state.color);
 }

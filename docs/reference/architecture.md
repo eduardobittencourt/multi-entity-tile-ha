@@ -13,13 +13,15 @@ runtime imports from the entry point.
 | --- | --- |
 | `multi-entity-tile.ts` | Public card registration, native Tile loading, update filtering, observer grouping and renderer lifecycle. |
 | `state-colors.ts` | Palette validation, raw value comparisons and CSS color resolution. |
-| `editor/state-colors.ts` | Lazy color and rule editor for each displayed state. |
+| `editor/state-colors.ts` | Lazy color and rule editor for each displayed state, including Home Assistant condition rules and active-rule indicators. |
+| `editor/visibility-loader.ts` | Shared lazy loader for Home Assistant's `hui-card-visibility-editor`. |
 | `config.ts` | Saved YAML and editor validation, state value filtering (`hide_unknown` / `hide_unavailable`), configuration comparison and feature placement defaults. |
 | `runtime/tile-renderer.ts` | Native Tile subclass, state displays and layout hooks. |
 | `runtime/feature.ts` | Feature wrapper, legacy controls and pending service calls. |
 | `runtime/preview-conditions.ts` | Session-only bridge coordinating the visual editor's live condition preview toggle with matching preview cards. |
 | `visibility/dependencies.ts` | Condition references, location cache and dependency checks. |
 | `visibility/observer.ts` | Native conditional mixin, fallback evaluator and media query listeners. |
+| `visibility/pool.ts` | Shared per-card and per-editor pool deduplicating `multi-entity-tile-visibility` observers across visibility and color rules. |
 | `editor/editor.ts` | Editor lifecycle, row ordering, draft preservation, feature support checks, live row hidden indicators, missing-entity warnings and session-only preview toggle. |
 | `editor/missing-entities.ts` | Pure inspection helpers collecting card, entry and visibility entity references and checking missing entity existence against `hass.states`. |
 | `editor/schema.ts` and `editor/templates.ts` | Form schemas and data, static markup and template element lookup. |
@@ -103,9 +105,12 @@ collected in one pass per `hass.states` snapshot.
 
 ## Visibility deduplication and layout updates
 
-States and controls with identical visibility conditions and entity context
-share a single `multi-entity-tile-visibility` observer. Each observer reports
-changed results for its entries. The card applies changes synchronously
+States, controls, and conditional `color_rules` with identical condition lists
+and entity context share a single `multi-entity-tile-visibility` observer
+through `visibility/pool.ts`. Each observer reports changed results for its
+subscribers. Changes limited to color conditions update only the affected
+`state-display` elements in place via `refreshColors`, without writing `hass`
+to the Tile or remounting DOM nodes. The card applies changes synchronously
 after forwarding `hass` to the affected observers. Notifications from
 external listeners are batched via `queueMicrotask`. A synchronous refresh
 also applies any pending results without evaluating conditions again.

@@ -37,6 +37,13 @@ function walkVisibilityConditions(list: readonly unknown[], entities: Set<string
 
 function addEntryEntityRefs(entry: Partial<StateConfig> | ControlDraft, entities: Set<string>) {
   if (isEntityId(entry.entity)) entities.add(entry.entity);
+  if ("color_rules" in entry && Array.isArray(entry.color_rules)) {
+    for (const rule of entry.color_rules) {
+      if (rule && typeof rule === "object" && Array.isArray(rule.conditions)) {
+        walkVisibilityConditions(rule.conditions, entities);
+      }
+    }
+  }
   if (Array.isArray(entry.visibility)) walkVisibilityConditions(entry.visibility, entities);
 }
 

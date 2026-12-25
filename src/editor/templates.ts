@@ -18,7 +18,8 @@ export function createEditorTemplates() {
       flex-wrap: wrap;
       gap: 8px;
     }
-    .state-colors ha-sortable { width: 100%; }
+    .state-colors ha-sortable, .color-conditions { width: 100%; min-width: 0; }
+    .active-rule { align-self: center; color: var(--primary-color); }
     .color-rule { margin-block: 8px; }
     .state-colors :is(button, input, select) {
       box-sizing: border-box;

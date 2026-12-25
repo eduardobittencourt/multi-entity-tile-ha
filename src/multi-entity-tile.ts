@@ -1,15 +1,14 @@
 import type {
-  CardConfig, HomeAssistant, NativeTileConstructor, TileRenderer, VisibilityObserver,
-  VisibilityGroup, VisibilityDependencies,
+  CardConfig, HomeAssistant, NativeTileConstructor, TileRenderer, StateConfig,
 } from "./types.ts";
 import { validateConfig, sameConfig, featurePosition, isStateValueHidden } from "./config.ts";
 import { MultiEntityTileEditor } from "./editor/editor.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
 import { isLiveConditionPreview, subscribeLiveConditionPreview } from "./runtime/preview-conditions.ts";
 import { inlineColumns, registerTileRenderer } from "./runtime/tile-renderer.ts";
-import { tag, rendererTag, visibilityTag, editorTag } from "./tags.ts";
-import { collectVisibilityMeta, commonHassChanged, visibilityEntitiesChanged } from "./visibility/dependencies.ts";
-import { registerVisibilityObserver } from "./visibility/observer.ts";
+import { tag, rendererTag, editorTag } from "./tags.ts";
+import { commonHassChanged } from "./visibility/dependencies.ts";
+import { ConditionPool } from "./visibility/pool.ts";
 
 let nativeTile: Promise<NativeTileConstructor> | undefined;
 
@@ -39,7 +38,9 @@ class MultiEntityTile extends HTMLElement {
   #layout: unknown;
   #entityIds: string[] = [];
   #valueFilterEntityIds: string[] = [];
-  #observers: { element: VisibilityObserver; dependencies: VisibilityDependencies }[] = [];
+  readonly #observers: ConditionPool;
+  #colorResults = new WeakMap<StateConfig, boolean[]>();
+  readonly #changedColors = new Set<StateConfig>();
   #visibilityByIndex: boolean[] = [];
   #visibilityMask = "";
   #visibilityDirty = false;
@@ -48,6 +49,7 @@ class MultiEntityTile extends HTMLElement {
   constructor() {
     super();
     const root = this.attachShadow({ mode: "open" });
+    this.#observers = new ConditionPool(root);
     const style = document.createElement("style");
     style.textContent = ":host { display: block; height: 100%; }";
     root.append(style);
@@ -84,45 +86,36 @@ class MultiEntityTile extends HTMLElement {
   }
 
   #setupVisibilityObservers() {
-    for (const { element } of this.#observers) {
-      element.onChange = undefined;
-      element.remove();
-    }
+    this.#observers.clear();
+    this.#changedColors.clear();
     this.#visibilityDirty = false;
-    this.#observers = [];
     // Controls occupy the prefix of the mask. Only changes there require a Tile remount.
-    const entries = [...(this.#config.controls ?? []), ...(this.#config.hide_state ? [] : this.#config.states ?? [])];
-    this.#visibilityByIndex = entries.map(() => true);
-    const grouped = new Map<string, VisibilityGroup>();
-    let native: boolean | undefined;
-    entries.forEach(({ visibility, entity }, index) => {
-      if (!visibility?.length) return;
-      native ??= registerVisibilityObserver();
-      const meta = collectVisibilityMeta(visibility, entity, native);
-      const key = JSON.stringify([meta.entity, visibility]);
-      let group = grouped.get(key);
-      if (!group) {
-        group = { visibility, ...meta, indices: [] };
-        grouped.set(key, group);
-      }
-      group.indices.push(index);
-    });
-    for (const group of grouped.values()) {
-      const element = document.createElement(visibilityTag);
-      element.hidden = true;
-      this.shadowRoot!.append(element);
-      element.configure(group.visibility, group.entity);
-      if (this.#hass) element.hass = this.#hass;
-      const visible = element.visible;
-      for (const index of group.indices) this.#visibilityByIndex[index] = visible;
-      element.onChange = (next) => {
-        for (const index of group.indices) this.#visibilityByIndex[index] = next;
+    const states = this.#config.hide_state ? [] : this.#config.states ?? [];
+    const entries = [...(this.#config.controls ?? []), ...states];
+    this.#visibilityByIndex = entries.map(({ visibility, entity }, index) => {
+      if (!visibility?.length) return true;
+      return this.#observers.watch(visibility, entity, this.#hass, (next) => {
+        this.#visibilityByIndex[index] = next;
         this.#scheduleVisibilityRefresh();
-      };
-      this.#observers.push({ element, dependencies: group.dependencies });
-    }
+      }).visible;
+    });
+    for (const state of states) this.#watchColors(state);
     this.#updateValueFilterEntities();
     this.#visibilityMask = this.#computeVisibilityMask();
+  }
+
+  #watchColors(state: StateConfig) {
+    if (!state.color_rules || this.#colorResults.has(state)) return;
+    const results: boolean[] = [];
+    this.#colorResults.set(state, results);
+    state.color_rules.forEach(({ conditions }, index) => {
+      if (!conditions) return;
+      results[index] = this.#observers.watch(conditions, state.entity, this.#hass, (next) => {
+        results[index] = next;
+        this.#changedColors.add(state);
+        this.#scheduleVisibilityRefresh();
+      }).visible;
+    });
   }
 
   #updateValueFilterEntities() {
@@ -203,6 +196,10 @@ class MultiEntityTile extends HTMLElement {
     this.#visibilityDirty = false;
     this.#updateValueFilterEntities();
     const nextMask = this.#computeVisibilityMask();
+    if (nextMask === this.#visibilityMask && this.#changedColors.size) {
+      this.#tile?.refreshColors(this.#changedColors);
+    }
+    this.#changedColors.clear();
     if (nextMask === this.#visibilityMask) return;
     const controlCount = this.#config.controls?.length ?? 0;
     const controlsChanged = nextMask.slice(0, controlCount) !== this.#visibilityMask.slice(0, controlCount);
@@ -236,6 +233,7 @@ class MultiEntityTile extends HTMLElement {
   #mountTile() {
     const config = this.#effectiveConfig();
     const tile = document.createElement(rendererTag);
+    tile.colorResults = this.#colorResults;
     tile.layout = this.#layout;
     tile.inert = this.#preview;
     if (config) {
@@ -293,14 +291,10 @@ class MultiEntityTile extends HTMLElement {
     const checkValueFilters = !this.#showAllInPreview && this.#valueFilterEntityIds.length > 0 &&
       (commonChanged || this.#valueFilterEntityIds.some((id) => hass.states[id] !== previous.states[id]));
     try {
-      for (const { element, dependencies } of this.#observers) {
-        if (commonChanged || visibilityEntitiesChanged(dependencies, previous, hass)) {
-          this.#updatingObservers = true;
-          element.hass = hass;
-        }
-      }
+      this.#updatingObservers = true;
+      this.#observers.update(previous, hass, commonChanged);
     } finally {
-      const flush = (this.#updatingObservers && this.#visibilityDirty) || checkValueFilters;
+      const flush = this.#visibilityDirty || checkValueFilters;
       this.#updatingObservers = false;
       if (flush) this.#refreshVisibility();
     }
