@@ -1,3 +1,4 @@
+import { attachColors } from "./state-colors.ts";
 import type {
   CardConfig, HomeAssistant, FeatureConfig, HAElement, EditorEntry, FormDraft, StateConfig,
   ControlConfig, ControlDraft, ControlKind, NativeControl, StateEntry, ControlEntry,
@@ -300,6 +301,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     for (const entry of this.#stateEntries) {
       this.#localizeRowChrome(entry);
       entry.form.schema = stateSchema();
+      entry.localizeColors?.();
       this.#describeState(entry, entry.form.data);
     }
     for (const entry of this.#entries) {
@@ -650,8 +652,10 @@ export class MultiEntityTileEditor extends HTMLElement {
       name === "attribute" ? getStrings(this.#lang).ui.state_attribute_helper : undefined;
     form.addEventListener("value-changed", (event) => {
       event.stopPropagation();
-      this.#updateStateEntry(entry, { visibility: form.data.visibility, ...event.detail.value });
+      const { visibility, color, color_rules } = form.data;
+      this.#updateStateEntry(entry, { visibility, color, color_rules, ...event.detail.value });
     });
+    attachColors(entry, () => this.#lang, (patch) => this.#updateStateEntry(entry, { ...form.data, ...patch }));
     this.#bindRowActions(entry, {
       entries: this.#stateEntries,
       list: this.#stateList,

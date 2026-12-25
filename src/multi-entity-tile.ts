@@ -241,7 +241,7 @@ class MultiEntityTile extends HTMLElement {
     if (config) {
       this.#trackEntities(config);
       const dynamicStates = !config.hide_state && Boolean(
-        this.#config.states?.some((state) => state.visibility?.length || state.hide_unknown || state.hide_unavailable),
+        this.#config.states?.some((state) => state.color || state.color_rules?.length || state.visibility?.length || state.hide_unknown || state.hide_unavailable),
       );
       tile.configure(config, dynamicStates);
     }

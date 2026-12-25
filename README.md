@@ -19,6 +19,7 @@
   (`states`), and each control group (`controls`).
 - Renders through Home Assistant's native `hui-tile-card`, preserving native
   sizing, spacing, typography, icons, and state colors.
+- [State colors](docs/guides/configuration.md#state-colors) with a default color and ordered rules per displayed value.
 - Supports native Tile card features from any entity, up to three columns per
   row below the header in inline mode.
 - Visibility for each state and control group using Home Assistant's

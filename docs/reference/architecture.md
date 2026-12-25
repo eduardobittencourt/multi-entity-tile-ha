@@ -12,6 +12,8 @@ runtime imports from the entry point.
 | Source under `src/` | Responsibility |
 | --- | --- |
 | `multi-entity-tile.ts` | Public card registration, native Tile loading, update filtering, observer grouping and renderer lifecycle. |
+| `state-colors.ts` | Palette validation, raw value comparisons and CSS color resolution. |
+| `editor/state-colors.ts` | Lazy color and rule editor for each displayed state. |
 | `config.ts` | Saved YAML and editor validation, state value filtering (`hide_unknown` / `hide_unavailable`), configuration comparison and feature placement defaults. |
 | `runtime/tile-renderer.ts` | Native Tile subclass, state displays and layout hooks. |
 | `runtime/feature.ts` | Feature wrapper, legacy controls and pending service calls. |

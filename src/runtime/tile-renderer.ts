@@ -1,5 +1,6 @@
 import type { CardConfig, HomeAssistant, StateConfig, NativeTileConstructor, HAElement } from "../types.ts";
-import { featurePosition } from "../config.ts";
+import { stateColor } from "../state-colors.ts";
+import { displayedValue, featurePosition } from "../config.ts";
 import { entityFeature, MultiEntityFeature } from "./feature.ts";
 import { rendererTag, featureTag } from "../tags.ts";
 
@@ -49,7 +50,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
   return class extends Tile {
     #sources: TileSources | undefined;
     #stateLine: HTMLElement | undefined;
-    #stateFields: { display: HAElement; entity: string }[] = [];
+    #stateFields: { display: HAElement; source: StateConfig; color?: string }[] = [];
 
     constructor() {
       super();
@@ -140,19 +141,29 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         const content = document.createElement("span");
         if (!secondary) content.slot = "secondary";
         this.#stateLine = content;
-        this.#stateFields = sources.map(({ entity, label, attribute }, index) => {
+        this.#stateFields = sources.map((source, index) => {
+          const { label, attribute } = source;
           if (index) content.append(" · ");
           if (label) content.append(`${label} `);
           const display = document.createElement("state-display");
           if (attribute) display.content = [attribute];
           display.timeFormat = timeFormat;
           content.append(display);
-          return { display, entity };
+          return { display, source };
         });
         (secondary ?? info).prepend(content);
       }
-      for (const { display, entity } of this.#stateFields) {
-        display.stateObj = this.hass.states[entity];
+      for (const field of this.#stateFields) {
+        const { display, source } = field;
+        const obj = this.hass.states[source.entity];
+        if (field.color !== undefined && display.stateObj === obj) continue;
+        display.stateObj = obj;
+        if (!source.color && !source.color_rules?.length) continue;
+        const color = stateColor(source, displayedValue(source, obj));
+        if (field.color !== color) {
+          display.style.color = color;
+          field.color = color;
+        }
       }
     }
   };

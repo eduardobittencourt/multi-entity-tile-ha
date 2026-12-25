@@ -1,3 +1,4 @@
+import { validColor, validRule } from "./state-colors.ts";
 import type { CardConfig, ControlConfig, ControlDraft, ControlKind, Language, StateConfig, StateObject } from "./types.ts";
 import { resolveLanguage, getStrings } from "./localization.ts";
 
@@ -21,6 +22,10 @@ export function validateState(state: Partial<StateConfig>, lang = resolveLanguag
       throw new Error(getStrings(lang).errors.invalid_state_flag(key, state.entity));
     }
   }
+  if ((state.color !== undefined && !validColor(state.color)) ||
+      (state.color_rules !== undefined && (!Array.isArray(state.color_rules) || !state.color_rules.every(validRule)))) {
+    throw new Error(getStrings(lang).errors.invalid_state_color);
+  }
   validateVisibility(state.visibility, state.entity, lang);
 }
 
@@ -40,6 +45,13 @@ export function isStateValueHidden(
   stateObj: StateObject | undefined,
 ): boolean {
   if (!stateObj || (!state.hide_unknown && !state.hide_unavailable)) return false;
+  const value = displayedValue(state, stateObj);
+  return (Boolean(state.hide_unknown) && value === "unknown") ||
+    (Boolean(state.hide_unavailable) && value === "unavailable");
+}
+
+export function displayedValue(state: Pick<StateConfig, "attribute">, stateObj?: StateObject) {
+  if (!stateObj) return;
   const { attribute } = state;
   const timestampField = attribute ? timestampFields.get(attribute) : undefined;
   let value: unknown;
@@ -50,8 +62,7 @@ export function isStateValueHidden(
   } else {
     value = ownAttribute(stateObj.attributes, attribute) ?? stateObj.state;
   }
-  return (Boolean(state.hide_unknown) && value === "unknown") ||
-    (Boolean(state.hide_unavailable) && value === "unavailable");
+  return value;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

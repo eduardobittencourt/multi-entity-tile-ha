@@ -10,7 +10,7 @@
 | `icon_entity`, `icon` | Dynamic entity driving the icon and optional explicit icon override. Tapping the icon follows the native Tile action (for example toggling a light) or `icon_tap_action`. |
 | `title_entity`, `name` | Entity driving the card title and optional native Tile `name` configuration. |
 | `more_info_entity` | Entity opened when a card action uses `more-info` without an explicit `entity` (and default card tap target). |
-| `states` | Ordered list of state entries (`entity`, optional `attribute`, `label`, `hide_unknown`, `hide_unavailable`, and `visibility`). Managed in the **Displayed states** panel with entity-scoped attribute picking, duplication, and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
+| `states` | Ordered list of state entries (`entity`, optional `attribute`, `label`, [`color` and `color_rules`](#state-colors), `hide_unknown`, `hide_unavailable`, and `visibility`). Managed in the **Displayed states** panel with entity-scoped attribute picking, duplication, and drag/keyboard reordering. Defaults to the primary entity state. An empty list (`[]`) hides the state line. |
 | `controls` | Ordered list of control groups. Native groups use `type: native`, `entity`, native Tile `features`, and optional `visibility` conditions. |
 | `color` | Native Tile color selector. Defaults to the state color of the icon entity. |
 | `show_entity_picture` | Displays the icon entity picture instead of the icon. |
@@ -22,6 +22,55 @@
 
 Additional native Tile options (such as card-level `features`) are passed
 through to the underlying Tile card.
+
+## State colors
+
+Open a displayed state and expand **State colors**. Choose a default color or
+leave it empty to inherit the theme. Add rules in priority order. Drag the
+handle or focus it and press **Up** or **Down** to reorder. Only the first
+matching rule colors the value and unit. Labels, separators and the Tile icon
+keep their own colors. Preview always evaluates colors, even when it shows
+hidden entries. Incomplete edits keep the last valid state on the card.
+
+```yaml
+type: custom:multi-entity-tile
+entity: sensor.temperature
+states:
+  - entity: sensor.temperature
+    label: Room
+    color: primary
+    color_rules:
+      - eq: unavailable
+        color: grey
+      - below: 18
+        color: blue
+      - between: [18, 25]
+        color: success
+      - above: 25
+        color: "#e04127"
+```
+
+Each rule takes one comparison and a color. Rules compare the raw state,
+selected attribute or timestamp before localization and unit formatting.
+A missing attribute falls back to the entity state. A missing entity uses
+the default color. The options are
+
+- `below`, `above`, `lte` (at most), `gte` (at least) and `between: [min, max]`
+  (inclusive). Use numbers for thresholds. Blank, nonnumeric and nonfinite
+  values never satisfy numeric comparisons.
+- `eq` and `ne` for equality and inequality. New editor rules use exact text
+  comparisons, including `unknown` and `unavailable`. The editor preserves
+  numeric YAML operands as numbers when edited. For example, `eq: 20`
+  matches both `20` and `20.0`, while `eq: "020"` matches only `020`.
+  Clearing a numeric operand or entering invalid text keeps the change
+  in the draft until you enter a valid number.
+- `contains` for a case-sensitive substring.
+
+Use a quoted `"#RGB"` or `"#RRGGBB"` code, theme names `primary`, `secondary`,
+`accent`, `success`, `warning`, `error`, `info`, or the palette names `red`,
+`pink`, `purple`, `deep-purple`, `indigo`, `blue`, `light-blue`, `cyan`, `teal`,
+`green`, `light-green`, `lime`, `yellow`, `amber`, `orange`, `deep-orange`,
+`brown`, `grey`, `blue-grey`, `black` and `white`.
 
 ## Native controls and layout
 

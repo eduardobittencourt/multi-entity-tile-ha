@@ -43,6 +43,8 @@ export interface FeatureConfig {
 }
 
 export type StateConfig = {
+  color?: import("./state-colors.ts").StateColor;
+  color_rules?: import("./state-colors.ts").ColorRule[];
   entity: string;
   attribute?: string;
   label?: string;
@@ -223,6 +225,7 @@ interface EditorRow {
 }
 export interface StateEntry extends EditorRow {
   scope: "state";
+  localizeColors?: () => void;
   committed?: StateConfig;
 }
 export interface ControlEntry extends EditorRow {
