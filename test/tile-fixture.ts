@@ -71,6 +71,16 @@ customElements.define("hui-card-features-editor", class extends HTMLElement {
 
 customElements.define("hui-card-visibility-editor", class extends HTMLElement {});
 
+customElements.define("ha-yaml-editor", class extends HTMLElement {
+  hass: HomeAssistant | undefined;
+  autoUpdate = false;
+  required = false;
+  value: unknown;
+  setValue(value: unknown) {
+    this.value = value;
+  }
+});
+
 customElements.define("ha-expansion-panel", class extends HTMLElement {
   constructor() {
     super();

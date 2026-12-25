@@ -24,6 +24,29 @@
 Additional native Tile options (such as card-level `features`) are passed
 through to the underlying Tile card.
 
+## Importing from a native Tile card
+
+To start from an existing Home Assistant Tile card, expand **Import from native
+Tile** at the bottom of the visual editor, paste the native Tile YAML (or JSON
+when Home Assistant's YAML editor is unavailable), and select **Import**.
+
+- `type: tile` (or an omitted `type`) is converted to `type: custom:multi-entity-tile`.
+- `state_content` (a string or list of strings) is converted into `states[]`
+  entries bound to the card's `entity` (`{ entity, attribute }`, preserving an
+  explicit `"state"` selection over the native Tile's default display).
+- Native `features[]` are moved into a single `controls[]` group
+  (`type: native`) for `entity`. When `features_position` is omitted and
+  `vertical` is not enabled, `features_position: bottom` is added to preserve
+  the native Tile card's default stacked feature placement. Lists containing a
+  non-native feature (such as `custom:...`) stay in top-level `features` in
+  their original order.
+- Other native Tile options (`name`, `icon`, `color`, `show_entity_picture`,
+  `hide_state`, `time_format`, `vertical`, actions, `grid_options`,
+  `visibility`, `card_mod`, etc.) are preserved.
+- Importing replaces the card's current settings in the editor preview until
+  you save or cancel in Home Assistant; invalid input shows an error and leaves
+  the current configuration unchanged.
+
 ## State colors
 
 Open a displayed state and expand **State colors**. Choose a default color or

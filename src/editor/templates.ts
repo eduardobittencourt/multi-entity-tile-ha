@@ -163,6 +163,32 @@ export function createEditorTemplates() {
       display: block;
       margin-top: var(--ha-space-6, 24px);
     }
+    .import-tile-body {
+      display: grid;
+      gap: 12px;
+    }
+    .import-tile-helper {
+      margin: 0;
+      font-size: var(--ha-font-size-s, 0.875rem);
+      color: var(--secondary-text-color);
+      line-height: 1.4;
+    }
+    .import-yaml-fallback {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 140px;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid var(--divider-color, #888);
+      background: var(--card-background-color);
+      color: var(--primary-text-color);
+      font-family: var(--code-font-family, monospace);
+      font-size: var(--ha-font-size-s, 0.875rem);
+      resize: vertical;
+    }
+    .import-tile-btn {
+      justify-self: start;
+    }
     .sub-view { display: grid; gap: 16px; }
     .sub-header {
       display: flex;
@@ -219,6 +245,19 @@ export function createEditorTemplates() {
       </div>
     </ha-expansion-panel>
     <ha-form class="preview-conditions" hidden></ha-form>
+    <ha-expansion-panel class="import-tile-panel" outlined>
+      <ha-icon slot="leading-icon" icon="mdi:import"></ha-icon>
+      <h3 slot="header" class="import-tile-heading"></h3>
+      <div class="panel-content import-tile-body">
+        <p class="import-tile-helper"></p>
+        <div class="import-tile-input"></div>
+        <div class="hint import-hint" role="status" hidden></div>
+        <ha-button class="import-tile-btn" appearance="filled" size="s" disabled>
+          <ha-icon slot="start" icon="mdi:import" aria-hidden="true"></ha-icon>
+          <span class="import-tile-btn-label"></span>
+        </ha-button>
+      </div>
+    </ha-expansion-panel>
   </div>
   <div class="sub-view" hidden>
     <div class="sub-header">

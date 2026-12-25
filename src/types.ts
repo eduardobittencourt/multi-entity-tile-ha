@@ -136,6 +136,23 @@ export interface FormSchema {
   schema?: FormSchema[];
   [key: string]: unknown;
 }
+export interface HAYamlEditorEventDetail {
+  value?: unknown;
+  isValid?: boolean;
+  errorMsg?: string;
+}
+export interface HAYamlEditorElement extends HTMLElement {
+  hass: HomeAssistant | undefined;
+  autoUpdate: boolean;
+  required: boolean;
+  setValue?(value: unknown): void;
+  addEventListener(
+    type: "value-changed",
+    listener: (this: HTMLElement, event: CustomEvent<HAYamlEditorEventDetail>) => void,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void;
+}
 export interface HAEventMap extends HTMLElementEventMap {
   "value-changed": CustomEvent<{ value: FormDraft }>;
   "features-changed": CustomEvent<{ features: FeatureConfig[] }>;
@@ -254,6 +271,7 @@ declare global {
   interface HTMLElementTagNameMap {
     "ha-form": HAElement;
     "ha-icon": HAElement;
+    "ha-yaml-editor": HAYamlEditorElement;
     "ha-control-button": HAElement;
     "hui-card-feature": HAElement;
     "hui-card-features": HAElement;
