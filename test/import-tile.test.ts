@@ -61,7 +61,7 @@ test("convertNativeTileConfig converts string and array state_content into state
     entity: "light.desk",
     state_content: "state",
   });
-  assert.deepEqual(fromState.states, [{ entity: "light.desk" }]);
+  assert.deepEqual(fromState.states, [{ entity: "light.desk", attribute: "state" }]);
   assert.equal(Object.hasOwn(fromState, "state_content"), false);
 
   const fromAttribute = convertNativeTileConfig({
@@ -82,7 +82,7 @@ test("convertNativeTileConfig converts string and array state_content into state
     state_content: ["state", "brightness", "last-changed"],
   });
   assert.deepEqual(fromList.states, [
-    { entity: "light.desk" },
+    { entity: "light.desk", attribute: "state" },
     { entity: "light.desk", attribute: "brightness" },
     { entity: "light.desk", attribute: "last-changed" },
   ]);
@@ -226,6 +226,17 @@ test("convertNativeTileConfig rejects invalid inputs in EN and pt-BR", () => {
     assert.throws(
       () => convertNativeTileConfig({ type: "tile", entity: "light.desk", features_position: badPosition }, "pt-BR"),
       /valor válido em features_position/,
+    );
+  }
+
+  for (const nonNativeField of ["states", "controls"] as const) {
+    assert.throws(
+      () => convertNativeTileConfig({ type: "tile", entity: "light.desk", [nonNativeField]: [] }, "en"),
+      new RegExp(`valid value in ${nonNativeField}`),
+    );
+    assert.throws(
+      () => convertNativeTileConfig({ type: "tile", entity: "light.desk", [nonNativeField]: [] }, "pt-BR"),
+      new RegExp(`valor válido em ${nonNativeField}`),
     );
   }
 

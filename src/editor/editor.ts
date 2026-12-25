@@ -306,7 +306,7 @@ export class MultiEntityTileEditor extends HTMLElement {
     if (customElements.get("ha-yaml-editor")) {
       const editor = document.createElement("ha-yaml-editor");
       editor.hass = this.#hass;
-      editor.autoUpdate = true;
+      editor.autoUpdate = false;
       editor.required = false;
       editor.addEventListener("value-changed", (event) => {
         event.stopPropagation();

@@ -32,10 +32,7 @@ function convertStateContent(value: unknown, entity: string, lang: Language): St
   if (!items?.every(isNonEmptyString)) {
     throw new Error(getStrings(lang).errors.invalid_tile_state_content);
   }
-  return items.map((item) => {
-    const trimmed = item.trim();
-    return trimmed === "state" ? { entity } : { entity, attribute: trimmed };
-  });
+  return items.map((item) => ({ entity, attribute: item.trim() }));
 }
 
 function isValidFeature(value: unknown): value is FeatureConfig {
@@ -69,12 +66,8 @@ export function parseTileImportText(text: string, lang = resolveLanguage()): unk
   }
 }
 
-export function convertNativeTileConfig(input: unknown, lang = resolveLanguage()): CardConfig {
+function validateNativeTileFields(converted: Record<string, unknown>, lang: Language): string {
   const { errors } = getStrings(lang);
-  if (!isPlainObject(input)) {
-    throw new Error(errors.invalid_tile_import);
-  }
-  const converted = safeClone(input) as Record<string, unknown>;
   if (converted.type !== undefined && converted.type !== "tile") {
     const foundType = typeof converted.type === "string"
       ? converted.type
@@ -89,7 +82,19 @@ export function convertNativeTileConfig(input: unknown, lang = resolveLanguage()
       converted.features_position !== "bottom") {
     throw new Error(errors.invalid_tile_import_field("features_position"));
   }
-  const entity = converted.entity;
+  for (const field of ["states", "controls"] as const) {
+    if (converted[field] !== undefined) throw new Error(errors.invalid_tile_import_field(field));
+  }
+  return converted.entity;
+}
+
+export function convertNativeTileConfig(input: unknown, lang = resolveLanguage()): CardConfig {
+  const { errors } = getStrings(lang);
+  if (!isPlainObject(input)) {
+    throw new Error(errors.invalid_tile_import);
+  }
+  const converted = safeClone(input) as Record<string, unknown>;
+  const entity = validateNativeTileFields(converted, lang);
   if (converted.state_content !== undefined) {
     const mapped = convertStateContent(converted.state_content, entity, lang);
     delete converted.state_content;

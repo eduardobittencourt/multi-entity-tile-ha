@@ -5088,6 +5088,7 @@ test("editor imports native Tile YAML lazily via ha-yaml-editor, validates error
       { type: { bad: 1 }, entity: "light.desk" },
       { type: "tile", entity: "invalid" },
       { type: "tile", entity: "light.desk", features_position: "top" },
+      { type: "tile", entity: "light.desk", states: [{ entity: "light.desk" }] },
       { type: "tile", entity: "light.desk", state_content: "" },
       { type: "tile", entity: "light.desk", features: [{ type: "" }] },
     ]) {
@@ -5221,7 +5222,7 @@ test("editor imports native Tile YAML lazily via ha-yaml-editor, validates error
   assert.equal(result.mountedProps.mounted, true);
   assert.equal(result.mountedProps.sameEditorInstance, true);
   assert.equal(result.mountedProps.hassForwarded, true);
-  assert.equal(result.mountedProps.autoUpdate, true);
+  assert.equal(result.mountedProps.autoUpdate, false);
   assert.equal(result.mountedProps.required, false);
   assert.equal(result.hassUpdatedWhileMounted, true);
   assert.equal(result.leakedValueChanged, 0);
@@ -5240,8 +5241,9 @@ test("editor imports native Tile YAML lazily via ha-yaml-editor, validates error
   assert.match(result.enErrors[2]!, /Only native Tile.*\{"bad":1\}/);
   assert.match(result.enErrors[3]!, /valid entity in entity/);
   assert.match(result.enErrors[4]!, /features_position/);
-  assert.match(result.enErrors[5]!, /state_content/);
-  assert.match(result.enErrors[6]!, /features/);
+  assert.match(result.enErrors[5]!, /valid value in states/);
+  assert.match(result.enErrors[6]!, /state_content/);
+  assert.match(result.enErrors[7]!, /features/);
 
   assert.equal(result.ptLabels.heading, "Importar de Tile nativo");
   assert.match(result.ptLabels.helper!, /YAML.*substitui/i);
@@ -5265,7 +5267,7 @@ test("editor imports native Tile YAML lazily via ha-yaml-editor, validates error
     color: "amber",
     features_position: "bottom",
     tap_action: { action: "toggle" },
-    states: [{ entity: "light.desk" }, { entity: "light.desk", attribute: "brightness" }],
+    states: [{ entity: "light.desk", attribute: "state" }, { entity: "light.desk", attribute: "brightness" }],
     controls: [{ type: "native", entity: "light.desk", features: [{ type: "toggle" }, { type: "light-brightness" }] }],
   });
   assert.equal(result.afterMainImport.panelExpanded, false);
@@ -5283,7 +5285,7 @@ test("editor imports native Tile YAML lazily via ha-yaml-editor, validates error
   assert.deepEqual(result.stringState, {
     type: "custom:multi-entity-tile",
     entity: "light.desk",
-    states: [{ entity: "light.desk" }],
+    states: [{ entity: "light.desk", attribute: "state" }],
   });
   assert.deepEqual(result.emptyStatesAndCustom, {
     type: "custom:multi-entity-tile",

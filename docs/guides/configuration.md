@@ -32,8 +32,8 @@ when Home Assistant's YAML editor is unavailable), and select **Import**.
 
 - `type: tile` (or an omitted `type`) is converted to `type: custom:multi-entity-tile`.
 - `state_content` (a string or list of strings) is converted into `states[]`
-  entries bound to the card's `entity` (`"state"` maps to `{ entity }`, and any
-  other entry maps to `{ entity, attribute }`).
+  entries bound to the card's `entity` (`{ entity, attribute }`, preserving an
+  explicit `"state"` selection over the native Tile's default display).
 - Native `features[]` are moved into a single `controls[]` group
   (`type: native`) for `entity`. When `features_position` is omitted and
   `vertical` is not enabled, `features_position: bottom` is added to preserve
