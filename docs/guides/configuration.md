@@ -58,9 +58,12 @@ the default color. The options are
 - `below`, `above`, `lte` (at most), `gte` (at least) and `between: [min, max]`
   (inclusive). Use numbers for thresholds. Blank, nonnumeric and nonfinite
   values never satisfy numeric comparisons.
-- `eq` and `ne` for equality and inequality. The editor uses exact text
-  comparisons, including `unknown` and `unavailable`. In YAML, numeric operands
-  compare numerically. Quote numeric strings to compare their spelling.
+- `eq` and `ne` for equality and inequality. New editor rules use exact text
+  comparisons, including `unknown` and `unavailable`. The editor preserves
+  numeric YAML operands as numbers when edited. For example, `eq: 20`
+  matches both `20` and `20.0`, while `eq: "020"` matches only `020`.
+  Clearing a numeric operand or entering invalid text keeps the change
+  in the draft until you enter a valid number.
 - `contains` for a case-sensitive substring.
 
 Use a quoted `"#RGB"` or `"#RRGGBB"` code, theme names `primary`, `secondary`,

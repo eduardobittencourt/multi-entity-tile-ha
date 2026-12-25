@@ -4240,3 +4240,53 @@ test("color rules are lazy, localized, ordered and isolated from invalid drafts"
     dragged: "#abc", cleared: { entity: "sensor.progress" },
   });
 });
+
+test("editing numeric equality rules preserves their type across invalid drafts and language changes", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    editor.hass = window.makeHass();
+    editor.setConfig({ entity: "light.desk", states: [{ entity: "sensor.progress", color_rules: [
+      { eq: 10, color: "red" }, { ne: 10, color: "blue" },
+      { eq: "010", color: "green" }, { ne: "010", color: "amber" },
+    ] }] });
+    const saved: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      saved.push(detail.config);
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot;
+    root.querySelector<HTMLElement>(".state-entries .edit-icon")!.click();
+    const panel = root.querySelector<FixtureElement>(".state-colors")!;
+    panel.shadowRoot.querySelector("button")!.click();
+    const field = (index: number, selector = "input") =>
+      window.requireFixture(panel.querySelectorAll(".color-rule")[index]?.querySelector<HTMLInputElement>(selector), "rule input");
+    const edit = (index: number, value: string, selector?: string) => {
+      const input = field(index, selector);
+      input.value = value;
+      input.dispatchEvent(new Event("input"));
+    };
+    edit(0, "");
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    const blank = field(0).value;
+    edit(0, "20px");
+    editor.hass = window.makeHass();
+    const invalid = field(0).value;
+    const held = saved.length;
+    edit(0, "020");
+    edit(1, "");
+    editor.hass = window.makeHass({ language: "pt-BR" });
+    edit(1, "2e1");
+    edit(2, "020");
+    edit(3, "020");
+    panel.querySelector<HTMLElement>(".add-rule")!.click();
+    edit(4, "020");
+    edit(4, "grey", ".color-input");
+    editor.remove();
+    return { blank, invalid, held, rules: saved.at(-1)?.states?.[0]?.color_rules };
+  });
+  assert.deepEqual(result, { blank: "", invalid: "20px", held: 0, rules: [
+    { eq: 20, color: "red" }, { ne: 20, color: "blue" },
+    { eq: "020", color: "green" }, { ne: "020", color: "amber" }, { eq: "020", color: "grey" },
+  ] });
+});

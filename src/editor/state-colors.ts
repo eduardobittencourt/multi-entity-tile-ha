@@ -41,6 +41,15 @@ function numericDraft(value: string) {
   return Number.isFinite(number) ? number : value;
 }
 
+// The marker survives structuredClone and fails validation until the number is complete.
+function numericField(label: string, operand: unknown, update: (value: unknown) => void) {
+  const text = operand && typeof operand === "object" && "numericText" in operand ? operand.numericText : operand;
+  return input(label, text, (value) => {
+    const parsed = numericDraft(value);
+    update(typeof parsed === "number" ? parsed : { numericText: value });
+  });
+}
+
 function values(rule: RuleDraft, op: Operator, lang: Language, save: () => void) {
   const { ui } = getStrings(lang);
   if (op === "between") {
@@ -50,8 +59,12 @@ function values(rule: RuleDraft, op: Operator, lang: Language, save: () => void)
       save();
     }));
   }
-  return [input(ui.color_value, rule[op], (value) => {
-    rule[op] = ["eq", "ne", "contains"].includes(op) ? value : numericDraft(value);
+  const operand = rule[op];
+  const equality = op === "eq" || op === "ne";
+  const text = op === "contains" || (equality && (typeof operand === "string" || typeof operand === "boolean"));
+  const field = text ? input : numericField;
+  return [field(ui.color_value, operand, (value: unknown) => {
+    rule[op] = value;
     save();
   })];
 }
