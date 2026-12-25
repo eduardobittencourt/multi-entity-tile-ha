@@ -5085,6 +5085,7 @@ test("editor imports native Tile YAML lazily via ha-yaml-editor, validates error
     for (const bad of [
       ["not-an-object"],
       { type: "entities", entity: "light.desk" },
+      { type: { bad: 1 }, entity: "light.desk" },
       { type: "tile", entity: "invalid" },
       { type: "tile", entity: "light.desk", features_position: "top" },
       { type: "tile", entity: "light.desk", state_content: "" },
@@ -5236,10 +5237,11 @@ test("editor imports native Tile YAML lazily via ha-yaml-editor, validates error
 
   assert.match(result.enErrors[0]!, /valid native Tile/);
   assert.match(result.enErrors[1]!, /Only native Tile.*entities/);
-  assert.match(result.enErrors[2]!, /valid entity in entity/);
-  assert.match(result.enErrors[3]!, /features_position/);
-  assert.match(result.enErrors[4]!, /state_content/);
-  assert.match(result.enErrors[5]!, /features/);
+  assert.match(result.enErrors[2]!, /Only native Tile.*\{"bad":1\}/);
+  assert.match(result.enErrors[3]!, /valid entity in entity/);
+  assert.match(result.enErrors[4]!, /features_position/);
+  assert.match(result.enErrors[5]!, /state_content/);
+  assert.match(result.enErrors[6]!, /features/);
 
   assert.equal(result.ptLabels.heading, "Importar de Tile nativo");
   assert.match(result.ptLabels.helper!, /YAML.*substitui/i);

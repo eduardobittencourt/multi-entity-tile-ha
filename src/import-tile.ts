@@ -29,7 +29,7 @@ function convertStateContent(value: unknown, entity: string, lang: Language): St
   let items: unknown[] | null = null;
   if (typeof value === "string") items = [value];
   else if (Array.isArray(value)) items = value;
-  if (!items || !items.every(isNonEmptyString)) {
+  if (!items?.every(isNonEmptyString)) {
     throw new Error(getStrings(lang).errors.invalid_tile_state_content);
   }
   return items.map((item) => {
@@ -76,7 +76,10 @@ export function convertNativeTileConfig(input: unknown, lang = resolveLanguage()
   }
   const converted = safeClone(input) as Record<string, unknown>;
   if (converted.type !== undefined && converted.type !== "tile") {
-    throw new Error(errors.invalid_tile_import_type(String(converted.type)));
+    const foundType = typeof converted.type === "string"
+      ? converted.type
+      : (JSON.stringify(converted.type) ?? typeof converted.type);
+    throw new Error(errors.invalid_tile_import_type(foundType));
   }
   if (!isEntityId(converted.entity)) {
     throw new Error(errors.invalid_entity("entity"));
