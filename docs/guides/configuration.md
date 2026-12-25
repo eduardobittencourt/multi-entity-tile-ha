@@ -28,32 +28,45 @@ through to the underlying Tile card.
 Open a displayed state and expand **State colors**. Choose a default color or
 leave it empty to inherit the theme. Add rules in priority order. Drag the
 handle or focus it and press **Up** or **Down** to reorder. Only the first
-matching rule colors the value and unit. Labels, separators and the Tile icon
-keep their own colors. Preview always evaluates colors, even when it shows
-hidden entries. Incomplete edits keep the last valid state on the card.
+matching rule colors the value and unit, and the editor marks the currently
+matching rule as **Active rule**. Labels, separators and the Tile icon keep
+their own colors. Preview always evaluates colors, even when it shows hidden
+entries. Incomplete edits keep the last valid state on the card.
 
 ```yaml
 type: custom:multi-entity-tile
-entity: sensor.temperature
+entity: sensor.car_battery
 states:
-  - entity: sensor.temperature
-    label: Room
-    color: primary
+  - entity: sensor.car_battery
+    label: Battery
+    color: success
     color_rules:
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.car_charging
+            state: "on"
+        color: blue
       - eq: unavailable
         color: grey
-      - below: 18
-        color: blue
-      - between: [18, 25]
-        color: success
-      - above: 25
-        color: "#e04127"
+      - below: 20
+        color: red
+      - between: [20, 50]
+        color: amber
 ```
 
-Each rule takes one comparison and a color. Rules compare the raw state,
-selected attribute or timestamp before localization and unit formatting.
-A missing attribute falls back to the entity state. A missing entity uses
-the default color. The options are
+Each rule takes either one value comparison or a Home Assistant `conditions`
+list, plus a color (value comparisons and `conditions` cannot be mixed in the
+same rule). Value comparisons inspect the raw state, selected attribute or
+timestamp before localization and unit formatting. A missing attribute falls
+back to the entity state. A missing entity uses the default color. The options
+are
+
+- `conditions`: a non-empty list of Home Assistant visibility conditions
+  (`state`, `numeric_state`, `user`, `screen`, `time`, `location`, `template`,
+  `sun`, `zone`, `device`, `and`, `or`, `not`), edited with Home Assistant's
+  native condition editor. All conditions in the rule must match; indeterminate
+  fallback results skip the rule and continue to the next one. Identical
+  condition lists share observers with state and control `visibility`.
 
 - `below`, `above`, `lte` (at most), `gte` (at least) and `between: [min, max]`
   (inclusive). Use numbers for thresholds. Blank, nonnumeric and nonfinite
@@ -92,15 +105,15 @@ original and open the copy for editing.
   configured features, the editor keeps the previously published control active
   until you remove the incompatible features and have at least one valid feature.
 - When any referenced entity (`entity`, `icon_entity`, `title_entity`,
-  `more_info_entity`, states, controls, or `visibility` conditions) is absent
-  from Home Assistant's current state list, the visual editor displays a
-  non-blocking warning banner listing the missing entity IDs, highlights
-  affected state and control rows with a **Missing entity** badge, and shows
-  the row's missing entity IDs in its detail view without blocking editing or
-  saving. Native `visibility` conditions that compare against another entity
-  through `state` or `state_not` values are intentionally not inspected (to
-  avoid false positives on literal state strings), so missing comparison
-  entities there do not produce warnings.
+  `more_info_entity`, states, controls, `visibility` conditions, or
+  `color_rules` conditions) is absent from Home Assistant's current state list,
+  the visual editor displays a non-blocking warning banner listing the missing
+  entity IDs, highlights affected state and control rows with a **Missing
+  entity** badge, and shows the row's missing entity IDs in its detail view
+  without blocking editing or saving. Native `visibility` or `color_rules`
+  conditions that compare against another entity through `state` or `state_not`
+  values are intentionally not inspected (to avoid false positives on literal
+  state strings), so missing comparison entities there do not produce warnings.
 
 ## Visibility for states and controls
 

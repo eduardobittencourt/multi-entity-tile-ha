@@ -4290,3 +4290,324 @@ test("editing numeric equality rules preserves their type across invalid drafts 
     { eq: "020", color: "green" }, { ne: "020", color: "amber" }, { eq: "020", color: "grey" },
   ] });
 });
+
+test("color conditions share native observers and external changes only update affected colors", async () => {
+  const result = await page.evaluate(async () => {
+    let enabled = true;
+    let evaluations = 0;
+    const hook = window.installNativeVisibility(([rule], hass, implicit) => {
+      evaluations++;
+      return enabled && hass.states[String(rule.entity ?? implicit)]?.state === rule.state;
+    });
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    let hass = window.makeHass();
+    const gate = "lock.desk";
+    const entity = "switch.desk";
+    const conditions = [{ condition: "state", entity: gate, state: "locked" }];
+    const implicit = [{ condition: "state", state: "off" }];
+    const shared = { conditions: implicit, color: "#0f0" } as const;
+    card.hass = hass;
+    card.setConfig({
+      entity: "button.start",
+      states: [
+        { entity, color_rules: [{ conditions, color: "#f00" }, shared] },
+        { entity: "light.desk", color_rules: [shared], visibility: implicit },
+        { entity, visibility: implicit },
+      ],
+      controls: [{ entity, type: "toggle", visibility: implicit }],
+    });
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const tile = () => card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+    const original = tile();
+    const widget = original.renderRoot.querySelector("multi-entity-tile-feature");
+    const display = original.renderRoot.querySelector("state-display")!;
+    const color = () => display.style.color;
+    const initial = [hook.listenerCount, color()];
+    const writes = original.hassWrites;
+    evaluations = 0;
+    const update = (entity_id: string, state: string) => {
+      hass = { ...hass, states: { ...hass.states, [entity_id]: { entity_id, state } } };
+      card.hass = hass;
+    };
+    for (let i = 0; i < 1000; i++) update("sensor.other", String(i));
+    const skipped = evaluations === 0 && writes === original.hassWrites;
+    update(gate, "unlocked");
+    const changed = [evaluations, color(), original.hassWrites === writes];
+    card.preview = true;
+    enabled = false;
+    hook.notify();
+    await Promise.resolve();
+    const external = color();
+    enabled = true;
+    hook.notify();
+    await Promise.resolve();
+    const retained = original === tile() && display === tile().renderRoot.querySelector("state-display") &&
+      !!widget && widget === tile().renderRoot.querySelector("multi-entity-tile-feature");
+    const restored = color();
+    card.remove();
+    const detached = hook.listenerCount;
+    document.body.append(card);
+    const reconnected = hook.listenerCount;
+    card.setConfig({ entity });
+    return { initial, skipped, changed, external, restored, retained, detached, reconnected, cleared: hook.listenerCount };
+  });
+  assert.deepEqual(result, {
+    initial: [3, "rgb(255, 0, 0)"], skipped: true, changed: [1, "rgb(0, 255, 0)", true],
+    external: "", restored: "rgb(0, 255, 0)", retained: true, detached: 0, reconnected: 3, cleared: 0,
+  });
+});
+
+test("fallback skips indeterminate colors and restores current conditions after visibility changes", async () => {
+  const result = await page.evaluate(async () => {
+    const card = document.createElement("multi-entity-tile") as FixtureElement;
+    const entity = "switch.desk";
+    const hass = window.makeHass();
+    const gate = [{ condition: "state", entity: "lock.desk", state: "locked" }];
+    card.setConfig({ entity, states: [{ entity, visibility: gate, color_rules: [
+      { conditions: [{ condition: "not", conditions: [{ condition: "template" }] }], color: "#f00" },
+      { conditions: gate, color: "#0f0" }, { eq: "off", color: "#00f" },
+    ] }] });
+    card.hass = hass;
+    document.body.append(card);
+    await customElements.whenDefined("multi-entity-tile-renderer");
+    const color = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelector("state-display")?.style.color ?? "hidden";
+    const first = color();
+    card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
+    const hidden = color();
+    card.preview = true;
+    const preview = color();
+    card.preview = false;
+    card.hass = hass;
+    const restored = color();
+    card.setConfig({
+      entity,
+      states: [{ entity: "sensor.missing", color: "#00f", color_rules: [{ conditions: gate, color: "#f00" }] }],
+    });
+    const missingDefault = color();
+    return [first, hidden, preview, restored, missingDefault];
+  });
+  assert.deepEqual(result, ["rgb(0, 255, 0)", "hidden", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(0, 0, 255)"]);
+});
+
+test("state colors editor manages HA condition rules, active indicator, missing warnings and cleanup", async () => {
+  const result = await page.evaluate(async () => {
+    const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+    document.body.append(editor);
+    let hass = window.makeHass({ language: "en" });
+    const entity = "light.desk";
+    const gate = "sensor.absent_gate";
+    const initialCond = { condition: "state", entity: gate, state: "open" };
+    editor.hass = hass;
+    editor.setConfig({
+      entity,
+      states: [{
+        entity,
+        color_rules: [
+          { color: "green", eq: "on" },
+          { color: "red", conditions: [initialCond] },
+          { color: "blue", eq: "off" },
+        ],
+      }],
+    });
+    const published: CardConfig[] = [];
+    editor.addEventListener("config-changed", ({ detail }) => {
+      published.push(structuredClone(detail.config));
+      editor.setConfig(structuredClone(detail.config));
+    });
+    const root = editor.shadowRoot!;
+    const missingText = () => root.querySelector<HTMLElement>(".missing-warning-text")!.textContent;
+    const rowMissing = () => root.querySelector<HTMLElement>(".state-entries .feature")!.classList.contains("is-missing");
+    const initialMissing = { banner: missingText(), row: rowMissing() };
+
+    const openState = () => root.querySelector<FixtureElement>('.state-entries [data-action="edit"]')!.click();
+    openState();
+    const detailMissing = root.querySelector<HTMLElement>(".state-detail .missing-hint")!.textContent;
+    const colorsPanel = root.querySelector<FixtureElement>(".state-colors")!;
+    colorsPanel.shadowRoot!.querySelector<HTMLButtonElement>("button")!.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    const activeMask = () => Array.from(
+      root.querySelectorAll<HTMLElement>(".active-rule"),
+      (badge) => (badge.hidden ? "0" : "1"),
+    ).join("");
+    const activeLabelsEn = [...root.querySelectorAll<HTMLElement>(".active-rule")].map((el) => el.textContent);
+    const initialActive = activeMask();
+    const picker = () => root.querySelector<FixtureElement>(".color-conditions hui-card-visibility-editor");
+    const pickerEntity = picker()?.entityId;
+
+    const update = (deskState: string, gateState: string) => {
+      hass = {
+        ...hass,
+        states: {
+          ...hass.states,
+          [entity]: { entity_id: entity, state: deskState },
+          [gate]: { entity_id: gate, state: gateState },
+        },
+      };
+      editor.hass = hass;
+    };
+    update("on", "open");
+    const activeFirst = activeMask();
+    update("off", "open");
+    const activeCondition = activeMask();
+    const missingCleared = root.querySelector<HTMLElement>(".missing-warning")!.hidden;
+
+    // Edit condition rule through hui-card-visibility-editor and verify saved config.
+    const editedCond = { condition: "state", entity: gate, state: "closed" };
+    picker()!.dispatchEvent(new CustomEvent("value-changed", { detail: { value: { visibility: [editedCond] } } }));
+    const savedEditedCond = published.at(-1)?.states?.[0]?.color_rules?.[1];
+    const activeAfterCondEdit = activeMask();
+
+    // Closing detail view releases color observers; reopening restores current hass & active rule.
+    root.querySelector<FixtureElement>(".back-button")!.click();
+    const observersWhileClosed = root.querySelectorAll("multi-entity-tile-visibility").length;
+    update("off", "closed");
+    openState();
+    const afterReopen = {
+      active: activeMask(),
+      pickerHassCurrent: picker()?.hass === hass,
+    };
+
+    // Disconnecting and reconnecting preserves active state tracking.
+    editor.remove();
+    const observersDetached = root.querySelectorAll("multi-entity-tile-visibility").length;
+    document.body.append(editor);
+    const activeReconnected = activeMask();
+    update("off", "open");
+    const activeAfterReconnectUpdate = activeMask();
+
+    // Switch third rule operator to "conditions" and localize to pt-BR.
+    const thirdSelect = root.querySelectorAll<HTMLSelectElement>(".color-rule select")[2]!;
+    thirdSelect.value = "conditions";
+    thirdSelect.dispatchEvent(new Event("change"));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const conditionPickersAfterSwitch = root.querySelectorAll(".color-conditions hui-card-visibility-editor").length;
+
+    editor.hass = { ...hass, language: "pt-BR", locale: { language: "pt-BR" } };
+    const ptLabels = {
+      option: root.querySelector<HTMLOptionElement>('.color-rule select option[value="conditions"]')?.textContent,
+      active: root.querySelector<HTMLElement>(".active-rule")?.textContent,
+    };
+
+    // Collapsing State colors panel clears rendered rule DOM and releases color observers.
+    colorsPanel.shadowRoot!.querySelector<HTMLButtonElement>("button")!.click();
+    const afterCollapse = {
+      bodyChildren: colorsPanel.querySelector(".panel-content")!.childElementCount,
+      observers: root.querySelectorAll("multi-entity-tile-visibility").length,
+    };
+
+    editor.remove();
+    return {
+      initialMissing, detailMissing, activeLabelsEn, initialActive, pickerEntity,
+      activeFirst, activeCondition, missingCleared, savedEditedCond, activeAfterCondEdit,
+      observersWhileClosed, afterReopen, observersDetached, activeReconnected,
+      activeAfterReconnectUpdate, conditionPickersAfterSwitch, ptLabels, afterCollapse,
+    };
+  });
+
+  assert.deepEqual(result.initialMissing, { banner: "Missing entity: sensor.absent_gate", row: true });
+  assert.equal(result.detailMissing, "Missing entity: sensor.absent_gate");
+  assert.deepEqual(result.activeLabelsEn, ["Active rule", "Active rule", "Active rule"]);
+  assert.equal(result.initialActive, "001");
+  assert.equal(result.pickerEntity, "light.desk");
+  assert.equal(result.activeFirst, "100");
+  assert.equal(result.activeCondition, "010");
+  assert.equal(result.missingCleared, true);
+  assert.deepEqual(result.savedEditedCond, {
+    color: "red",
+    conditions: [{ condition: "state", entity: "sensor.absent_gate", state: "closed" }],
+  });
+  assert.equal(result.activeAfterCondEdit, "001");
+  assert.equal(result.observersWhileClosed, 0);
+  assert.deepEqual(result.afterReopen, { active: "010", pickerHassCurrent: true });
+  assert.equal(result.observersDetached, 0);
+  assert.equal(result.activeReconnected, "010");
+  assert.equal(result.activeAfterReconnectUpdate, "001");
+  assert.equal(result.conditionPickersAfterSwitch, 2);
+  assert.deepEqual(result.ptLabels, { option: "Condições do Home Assistant", active: "Regra ativa" });
+  assert.deepEqual(result.afterCollapse, { bodyChildren: 0, observers: 0 });
+});
+
+test("visibility editor loader retries after transient helper failure and loads hui-card-visibility-editor lazily", async () => {
+  const isolated = await browser.newPage();
+  if (coverage) await isolated.coverage.startJSCoverage({ resetOnNavigation: false });
+  try {
+    await isolated.addScriptTag({ path: fixture });
+    await isolated.evaluate(() => {
+      const realGet = customElements.get.bind(customElements);
+      let visibilityReady = false;
+      let conditionalDefined = false;
+      (window as unknown as { __setCondDefined(v: boolean): void }).__setCondDefined = (next) => { conditionalDefined = next; };
+      const origGet = customElements.get.bind(customElements);
+      const origWhenDefined = customElements.whenDefined.bind(customElements);
+      customElements.get = ((name: string) => {
+        if (name === "hui-card-visibility-editor" && !visibilityReady) return undefined;
+        if (name === "hui-conditional-card") {
+          if (!conditionalDefined) return undefined;
+          return {
+            async getConfigElement() {
+              visibilityReady = true;
+              return document.createElement("div");
+            },
+          } as unknown as CustomElementConstructor;
+        }
+        return origGet(name);
+      }) as typeof customElements.get;
+      customElements.whenDefined = ((name: string) => {
+        if (name === "hui-conditional-card") return Promise.resolve(realGet("hui-tile-card")!);
+        return origWhenDefined(name);
+      }) as typeof customElements.whenDefined;
+      (window as unknown as { loadCardHelpers?: unknown }).loadCardHelpers = undefined;
+    });
+    await isolated.addScriptTag({ path: modulePath });
+    const result = await isolated.evaluate(async () => {
+      const editor = await (customElements.get("multi-entity-tile") as FixtureConstructor).getConfigElement();
+      document.body.append(editor);
+      editor.hass = window.makeHass({ language: "en" });
+      editor.setConfig({
+        entity: "light.desk",
+        states: [{
+          entity: "light.desk",
+          color_rules: [{ color: "red", conditions: [{ condition: "state", state: "on" }] }],
+        }],
+      });
+      const root = editor.shadowRoot!;
+      root.querySelector<FixtureElement>('.state-entries [data-action="edit"]')!.click();
+      const colorsPanel = root.querySelector<FixtureElement>(".state-colors")!;
+      const toggle = () => colorsPanel.shadowRoot!.querySelector<HTMLButtonElement>("button")!.click();
+
+      // 1. Missing loadCardHelpers -> shows load error and does not poison the cached loader.
+      toggle();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const firstError = root.querySelector<HTMLElement>(".color-conditions")?.textContent;
+
+      // Collapse panel, then simulate throwing loadCardHelpers -> still recovers cleanly.
+      toggle();
+      window.loadCardHelpers = async () => { throw new Error("temporary network failure"); };
+      toggle();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const secondError = root.querySelector<HTMLElement>(".color-conditions")?.textContent;
+
+      // Collapse panel, then provide working loadCardHelpers -> loads hui-card-visibility-editor lazily.
+      toggle();
+      window.loadCardHelpers = async () => ({
+        createCardElement() {
+          (window as unknown as { __setCondDefined(v: boolean): void }).__setCondDefined(true);
+          return document.createElement("div");
+        },
+      });
+      toggle();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const pickerLoaded = Boolean(root.querySelector(".color-conditions hui-card-visibility-editor"));
+      editor.remove();
+      return { firstError, secondError, pickerLoaded };
+    });
+    assert.match(result.firstError!, /visibility editor/i);
+    assert.match(result.secondError!, /visibility editor/i);
+    assert.equal(result.pickerLoaded, true);
+  } finally {
+    if (coverage) coverage.addEntries(await isolated.coverage.stopJSCoverage());
+    await isolated.close();
+  }
+});

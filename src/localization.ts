@@ -41,6 +41,8 @@ const localeTable = {
       "Leave empty for the entity state, or choose an attribute or last_changed.",
       "Deixe vazio para o estado da entidade, ou escolha um atributo ou last_changed.",
     ],
+    conditions: ["Home Assistant conditions", "Condições do Home Assistant"],
+    color_active: ["Active rule", "Regra ativa"],
     color_heading: ["State colors", "Cores do estado"],
     color_default: ["Default color or #hex", "Cor padrão ou #hex"],
     color_rule: ["Color or #hex", "Cor ou #hex"],

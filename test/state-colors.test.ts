@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { displayedValue, validateState } from "../src/config.ts";
-import { colorNames, stateColor, validRule, type ColorRule } from "../src/state-colors.ts";
+import { collectEntryEntityRefs } from "../src/editor/missing-entities.ts";
+import { activeColorRule, colorNames, stateColor, validRule, type ColorRule } from "../src/state-colors.ts";
 import type { StateConfig } from "../src/types.ts";
 
 test("state colors validate the palette, hex and one complete operator per rule", () => {
@@ -52,4 +53,33 @@ test("rules use first match, strict decimal parsing and raw attributes or timest
   assert.equal(displayedValue({ attribute: "count" }, state), 0);
   assert.equal(displayedValue({ attribute: "last-changed" }, state), "2026-12-25");
   assert.equal(displayedValue({}, undefined), undefined);
+});
+
+test("condition rules require a nonempty list and compete with comparisons in order", () => {
+  const condition = { condition: "state", state: "on" };
+  const rule: ColorRule = { conditions: [condition], color: "#abc" };
+  assert.ok(validRule(rule));
+  for (const conditions of [null, condition, [], [null], [[]], ["on"]]) {
+    assert.equal(validRule({ conditions, color: "red" }), false);
+  }
+  // @ts-expect-error HA conditions and simple comparisons are mutually exclusive.
+  const ambiguous: ColorRule = { ...rule, eq: "on" };
+  assert.equal(validRule(ambiguous), false);
+  const config: StateConfig = { entity: "light.desk", color: "#00f", color_rules: [rule, { eq: "on", color: "#def" }] };
+  assert.equal(stateColor(config, "on", [true]), "#abc");
+  assert.equal(stateColor(config, "", [true]), "#abc");
+  assert.equal(stateColor(config, "on", [false]), "#def");
+  assert.equal(stateColor(config, "off"), "#00f");
+  assert.equal(activeColorRule(config.color_rules, undefined, [true]), -1);
+  assert.equal(stateColor(config, undefined, [true]), "#00f");
+  assert.deepEqual(
+    collectEntryEntityRefs({
+      entity: "light.desk",
+      color_rules: [
+        null as unknown as ColorRule,
+        { color: "red", conditions: [{ condition: "state", entity_id: "binary_sensor.charging", state: "on" }] },
+      ],
+    }),
+    ["light.desk", "binary_sensor.charging"],
+  );
 });
