@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.3.0 — 2026-12-26
+
+- Add per-state colors (`states[].color`) and ordered conditional color rules
+  (`states[].color_rules`) supporting value comparisons (`eq`, `ne`,
+  `contains`, `below`, `above`, `gte`, `lte`, `between`) and native Home
+  Assistant `conditions`, with visual editor configuration and an active-rule
+  indicator.
+- Add native Home Assistant `visibility` conditions and optional
+  `hide_unknown` / `hide_unavailable` filters on individual displayed states,
+  preserving native timestamp alias normalization (`last-changed`,
+  `last-updated`).
+- Add configurable control columns (`features_columns`, `1`–`4` or automatic
+  by default) across `inline`, `bottom`, and `vertical` layouts, shrinking to
+  the visible control count when fewer controls are shown and stretching legacy
+  button controls to full column width.
+- Add visual editor workflow improvements: import native Home Assistant Tile
+  YAML (**Import from native Tile**), duplicate states and controls in one
+  click, toggle session-only **Preview live conditions** with hidden-row
+  indicators, and show non-blocking missing-entity warnings across card
+  targets, displayed states, controls, visibility conditions, and color rules.
+- Guard alternate `<state-display>` elements when a referenced entity is
+  absent so missing entities do not throw during live Home Assistant
+  rendering, and harden control visibility tracking when `person` entities
+  disappear.
+- Migrate the card, tests, and tooling to modular strict TypeScript (with
+  `noUncheckedIndexedAccess`), ship a minified and tree-shaken bundle with
+  stricter dependency-based `hass` update filtering and `npm run size` /
+  `npm run benchmark` checks, and add the official project icon and
+  performance benchmarks to `README.md`.
+
 ## 0.2.0 — 2026-12-21
 
 - Add an **Interactions** panel in the visual editor with native `ui_action`
