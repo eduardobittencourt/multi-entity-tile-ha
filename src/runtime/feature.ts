@@ -53,7 +53,7 @@ export class MultiEntityFeature extends HTMLElement {
     super();
     const root = this.attachShadow({ mode: "open" });
     const style = document.createElement("style");
-    style.textContent = ":host { display: block; min-width: 0; }";
+    style.textContent = ":host { display: block; min-width: 0; } ha-control-button { width: 100%; }";
     root.append(style);
   }
 

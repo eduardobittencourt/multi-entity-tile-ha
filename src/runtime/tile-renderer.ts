@@ -1,4 +1,4 @@
-import type { CardConfig, HomeAssistant, StateConfig, NativeTileConstructor, HAElement } from "../types.ts";
+import type { CardConfig, HomeAssistant, StateConfig, StateObject, NativeTileConstructor, HAElement } from "../types.ts";
 import { stateColor } from "../state-colors.ts";
 import { displayedValue, featureColumns, featurePosition } from "../config.ts";
 import { entityFeature, MultiEntityFeature } from "./feature.ts";
@@ -8,6 +8,14 @@ type TileSources = Pick<CardConfig, "name" | "time_format" | "features_columns">
   title_entity: string;
   alternateStates?: StateConfig[];
 };
+
+interface StateField {
+  node: HTMLElement;
+  display?: HAElement;
+  source: StateConfig;
+  stateObj?: StateObject;
+  color?: string;
+}
 
 function defaultStateSources(config: CardConfig, iconEntity: string): StateConfig[] | undefined {
   if (iconEntity === config.entity) return;
@@ -49,7 +57,7 @@ function createTileRenderer(Tile: NativeTileConstructor) {
     colorResults = new WeakMap<StateConfig, boolean[]>();
     #sources: TileSources | undefined;
     #stateLine: HTMLElement | undefined;
-    #stateFields: { display: HAElement; source: StateConfig; color?: string }[] = [];
+    #stateFields: StateField[] = [];
 
     constructor() {
       super();
@@ -135,7 +143,6 @@ function createTileRenderer(Tile: NativeTileConstructor) {
 
     #renderStates() {
       const sources = this.#sources?.alternateStates;
-      const timeFormat = this.#sources?.time_format;
       const info = this.renderRoot?.querySelector("ha-tile-info");
       if (!info || !sources?.length || !this.hass) return;
       if (!this.#stateLine || !info.contains(this.#stateLine)) {
@@ -145,25 +152,44 @@ function createTileRenderer(Tile: NativeTileConstructor) {
         if (!secondary) content.slot = "secondary";
         this.#stateLine = content;
         this.#stateFields = sources.map((source, index) => {
-          const { label, attribute } = source;
           if (index) content.append(" · ");
-          if (label) content.append(`${label} `);
-          const display = document.createElement("state-display");
-          if (attribute) display.content = [attribute];
-          display.timeFormat = timeFormat;
-          content.append(display);
-          return { display, source };
+          if (source.label) content.append(`${source.label} `);
+          const node = document.createElement("span");
+          node.className = "state-value";
+          content.append(node);
+          return { node, source };
         });
         (secondary ?? info).prepend(content);
       }
       for (const field of this.#stateFields) {
-        const { display, source } = field;
-        const obj = this.hass.states[source.entity];
-        if (field.color !== undefined && display.stateObj === obj) continue;
-        display.stateObj = obj;
-        if (!source.color && !source.color_rules?.length) continue;
-        this.#applyColor(field);
+        this.#syncStateField(field, this.hass.states[field.source.entity]);
       }
+    }
+
+    #syncStateField(field: StateField, obj: StateObject | undefined) {
+      if (field.color !== undefined && field.stateObj === obj) return;
+      field.stateObj = obj;
+      const mounted = field.display?.parentNode === field.node;
+      if (obj) {
+        if (!field.display) {
+          const display = document.createElement("state-display");
+          if (field.source.attribute) display.content = [field.source.attribute];
+          display.timeFormat = this.#sources?.time_format;
+          field.display = display;
+        }
+        field.display.stateObj = obj;
+        if (!mounted) {
+          field.node.style.color = "";
+          field.node.replaceChildren(field.display);
+          field.color = undefined;
+        }
+      } else if (mounted) {
+        // HA's state-display reads stateObj.entity_id during render and throws if stateObj is undefined.
+        field.node.replaceChildren();
+        field.color = undefined;
+      }
+      if (!field.source.color && !field.source.color_rules?.length) return;
+      this.#applyColor(field);
     }
 
     refreshColors(changed: Set<StateConfig>) {
@@ -172,11 +198,11 @@ function createTileRenderer(Tile: NativeTileConstructor) {
       }
     }
 
-    #applyColor(field: { display: HAElement; source: StateConfig; color?: string }) {
-      const { display, source } = field;
-      const color = stateColor(source, displayedValue(source, display.stateObj), this.colorResults.get(source));
+    #applyColor(field: StateField) {
+      const target = field.display?.parentNode === field.node ? field.display : field.node;
+      const color = stateColor(field.source, displayedValue(field.source, field.stateObj), this.colorResults.get(field.source));
       if (field.color !== color) {
-        display.style.color = color;
+        target.style.color = color;
         field.color = color;
       }
     }

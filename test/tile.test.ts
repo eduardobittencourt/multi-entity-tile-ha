@@ -430,18 +430,28 @@ test("alternate state displays keep their entity bindings when a state disappear
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
     const renderer = window.requireFixture(card.shadowRoot.querySelector("multi-entity-tile-renderer"), "renderer");
-    const displays = Array.from(renderer.renderRoot.querySelectorAll("state-display"));
-    const snapshot = () => displays.map((display) => display.stateObj?.entity_id ?? null);
+    const slots = Array.from(renderer.renderRoot.querySelectorAll<HTMLElement>(".state-value"));
+    const firstDisplays = slots.map((slot) => slot.querySelector("state-display"));
+    const snapshot = () => slots.map((slot) => {
+      const stateObj = slot.querySelector("state-display")?.stateObj;
+      return stateObj ? [stateObj.entity_id, stateObj.state] : null;
+    });
     const initial = snapshot();
     const states = { ...hass.states };
     delete states["sensor.progress"];
     card.hass = { ...hass, states };
     const missing = snapshot();
-    card.hass = hass;
-    return { initial, missing, restored: snapshot() };
+    card.hass = { ...hass, states: { ...hass.states, "sensor.progress": { entity_id: "sensor.progress", state: "75" } } };
+    const restored = snapshot();
+    const reused = slots.every((slot, index) => slot.querySelector("state-display") === firstDisplays[index]);
+    return { initial, missing, restored, reused };
   });
-  const both = ["sensor.progress", "switch.desk"];
-  assert.deepEqual(result, { initial: both, missing: [null, "switch.desk"], restored: both });
+  assert.deepEqual(result, {
+    initial: [["sensor.progress", "off"], ["switch.desk", "off"]],
+    missing: [null, ["switch.desk", "off"]],
+    restored: [["sensor.progress", "75"], ["switch.desk", "off"]],
+    reused: true,
+  });
 });
 
 test("the adapter distinguishes default, native, empty and hidden state sources", async () => {
@@ -770,14 +780,45 @@ test("legacy controls dispatch the correct services and more-info target alongsi
     card.addEventListener("hass-more-info", ({ detail }) => targets.push(detail.entityId));
     card.setConfig(config);
     card.hass = hass;
-    document.body.append(card);
+    const host = document.createElement("div");
+    host.style.width = "300px";
+    host.append(card);
+    document.body.append(host);
     await customElements.whenDefined("multi-entity-tile-renderer");
     const renderer = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
-    const wrappers = renderer.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature");
+    const wrappers = Array.from(renderer.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature"));
     for (const wrapper of wrappers) wrapper.shadowRoot.querySelector("ha-control-button")?.click();
     const wrapper = window.requireFixture(wrappers[2], "native feature wrapper");
     const native = window.requireFixture(wrapper.shadowRoot.querySelector("hui-card-feature"), "native feature");
-    return { calls, targets, native: native.context.entity_id };
+
+    // Verify rendered ha-control-button stretches beyond its 40px default to match its grid column across layouts.
+    const measureLayout = (extra: Partial<CardConfig>) => {
+      card.setConfig({ ...config, ...extra });
+      const active = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+      const featuresEl = active.renderRoot.querySelector<FixtureElement>('hui-card-features[slot="features"]')!;
+      const cols = featuresEl.columns;
+      if (cols === 2) featuresEl.style.gridTemplateColumns = "repeat(2, minmax(0px, 1fr))";
+      const legacyButtons = Array.from(active.renderRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature"))
+        .flatMap((item) => {
+          const button = item.shadowRoot.querySelector("ha-control-button");
+          return button ? [{ item, button }] : [];
+        });
+      return {
+        count: legacyButtons.length,
+        allFillColumn: legacyButtons.every(({ item, button }) => {
+          const colWidth = Math.round(item.getBoundingClientRect().width);
+          const btnWidth = Math.round(button.getBoundingClientRect().width);
+          return colWidth > 40 && btnWidth === colWidth;
+        }),
+      };
+    };
+    const layouts = {
+      inline: measureLayout({ features_position: "inline", features_columns: 3 }),
+      bottom: measureLayout({ features_position: "bottom", features_columns: 2 }),
+      vertical: measureLayout({ vertical: true, features_columns: 2 }),
+    };
+    host.remove();
+    return { calls, targets, native: native.context.entity_id, layouts };
   });
   assert.deepEqual(result, {
     calls: [
@@ -788,6 +829,11 @@ test("legacy controls dispatch the correct services and more-info target alongsi
     ],
     targets: ["sensor.progress"],
     native: "light.desk",
+    layouts: {
+      inline: { count: 5, allFillColumn: true },
+      bottom: { count: 5, allFillColumn: true },
+      vertical: { count: 5, allFillColumn: true },
+    },
   });
 });
 
@@ -4359,35 +4405,59 @@ test("color conditions share native observers and external changes only update a
 });
 
 test("fallback skips indeterminate colors and restores current conditions after visibility changes", async () => {
-  const result = await page.evaluate(async () => {
-    const card = document.createElement("multi-entity-tile") as FixtureElement;
-    const entity = "switch.desk";
-    const hass = window.makeHass();
-    const gate = [{ condition: "state", entity: "lock.desk", state: "locked" }];
-    card.setConfig({ entity, states: [{ entity, visibility: gate, color_rules: [
-      { conditions: [{ condition: "not", conditions: [{ condition: "template" }] }], color: "#f00" },
-      { conditions: gate, color: "#0f0" }, { eq: "off", color: "#00f" },
-    ] }] });
-    card.hass = hass;
-    document.body.append(card);
-    await customElements.whenDefined("multi-entity-tile-renderer");
-    const color = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelector("state-display")?.style.color ?? "hidden";
-    const first = color();
-    card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
-    const hidden = color();
-    card.preview = true;
-    const preview = color();
-    card.preview = false;
-    card.hass = hass;
-    const restored = color();
-    card.setConfig({
-      entity,
-      states: [{ entity: "sensor.missing", color: "#00f", color_rules: [{ conditions: gate, color: "#f00" }] }],
+  const pageErrors: string[] = [];
+  const onPageError = (error: Error) => pageErrors.push(error.message);
+  page.on("pageerror", onPageError);
+  try {
+    const result = await page.evaluate(async () => {
+      const card = document.createElement("multi-entity-tile") as FixtureElement;
+      const entity = "switch.desk";
+      const hass = window.makeHass();
+      const gate = [{ condition: "state", entity: "lock.desk", state: "locked" }];
+      card.setConfig({ entity, states: [{ entity, visibility: gate, color_rules: [
+        { conditions: [{ condition: "not", conditions: [{ condition: "template" }] }], color: "#f00" },
+        { conditions: gate, color: "#0f0" }, { eq: "off", color: "#00f" },
+      ] }] });
+      card.hass = hass;
+      document.body.append(card);
+      await customElements.whenDefined("multi-entity-tile-renderer");
+      const color = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelector("state-display")?.style.color ?? "hidden";
+      const first = color();
+      card.hass = { ...hass, states: { ...hass.states, "lock.desk": { entity_id: "lock.desk", state: "unlocked" } } };
+      const hidden = color();
+      card.preview = true;
+      const preview = color();
+      card.preview = false;
+      card.hass = hass;
+      const restored = color();
+      card.setConfig({
+        entity,
+        states: [{ entity: "sensor.missing", color: "#00f", color_rules: [{ conditions: gate, color: "#f00" }] }],
+      });
+      const missingSlot = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelector<HTMLElement>(".state-value");
+      const missingDisplays = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelectorAll("state-display").length;
+      const missingDefault = [missingDisplays(), missingSlot()?.style.color];
+      // Entity appears -> state-display mounts and applies matching condition color.
+      card.hass = { ...hass, states: { ...hass.states, "sensor.missing": { entity_id: "sensor.missing", state: "ok" } } };
+      const appeared = [missingDisplays(), color(), missingSlot()?.style.color];
+      // Entity disappears -> state-display detaches cleanly without throwing and restores default color on placeholder.
+      card.hass = hass;
+      const disappeared = [missingDisplays(), missingSlot()?.style.color];
+      return { first, hidden, preview, restored, missingDefault, appeared, disappeared };
     });
-    const missingDefault = color();
-    return [first, hidden, preview, restored, missingDefault];
-  });
-  assert.deepEqual(result, ["rgb(0, 255, 0)", "hidden", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(0, 0, 255)"]);
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(result, {
+      first: "rgb(0, 255, 0)",
+      hidden: "hidden",
+      preview: "rgb(0, 0, 255)",
+      restored: "rgb(0, 255, 0)",
+      missingDefault: [0, "rgb(0, 0, 255)"],
+      appeared: [1, "rgb(255, 0, 0)", ""],
+      disappeared: [0, "rgb(0, 0, 255)"],
+    });
+  } finally {
+    page.off("pageerror", onPageError);
+  }
 });
 
 test("state colors editor manages HA condition rules, active indicator, missing warnings and cleanup", async () => {
