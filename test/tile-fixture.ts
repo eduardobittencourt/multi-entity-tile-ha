@@ -170,3 +170,22 @@ customElements.define("hui-tile-card", class extends HTMLElement {
   willUpdate() {}
   updated() {}
 });
+
+customElements.define("state-display", class extends HTMLElement {
+  #stateObj: { entity_id: string; state: string } | undefined;
+
+  connectedCallback() {
+    if (!this.#stateObj) throw new TypeError("Cannot read properties of undefined (reading 'entity_id')");
+  }
+
+  set stateObj(value: { entity_id: string; state: string } | undefined) {
+    this.#stateObj = value;
+    if (this.isConnected && !value) {
+      throw new TypeError("Cannot read properties of undefined (reading 'entity_id')");
+    }
+  }
+
+  get stateObj() {
+    return this.#stateObj;
+  }
+});

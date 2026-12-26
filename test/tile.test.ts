@@ -430,18 +430,21 @@ test("alternate state displays keep their entity bindings when a state disappear
     card.hass = hass;
     await customElements.whenDefined("multi-entity-tile-renderer");
     const renderer = window.requireFixture(card.shadowRoot.querySelector("multi-entity-tile-renderer"), "renderer");
-    const displays = Array.from(renderer.renderRoot.querySelectorAll("state-display"));
-    const snapshot = () => displays.map((display) => display.stateObj?.entity_id ?? null);
+    const slots = Array.from(renderer.renderRoot.querySelectorAll<HTMLElement>(".state-value"));
+    const firstDisplays = slots.map((slot) => slot.querySelector("state-display"));
+    const snapshot = () => slots.map((slot) => slot.querySelector("state-display")?.stateObj?.entity_id ?? null);
     const initial = snapshot();
     const states = { ...hass.states };
     delete states["sensor.progress"];
     card.hass = { ...hass, states };
     const missing = snapshot();
     card.hass = hass;
-    return { initial, missing, restored: snapshot() };
+    const restored = snapshot();
+    const reused = slots.every((slot, index) => slot.querySelector("state-display") === firstDisplays[index]);
+    return { initial, missing, restored, reused };
   });
   const both = ["sensor.progress", "switch.desk"];
-  assert.deepEqual(result, { initial: both, missing: [null, "switch.desk"], restored: both });
+  assert.deepEqual(result, { initial: both, missing: [null, "switch.desk"], restored: both, reused: true });
 });
 
 test("the adapter distinguishes default, native, empty and hidden state sources", async () => {
@@ -4384,10 +4387,26 @@ test("fallback skips indeterminate colors and restores current conditions after 
       entity,
       states: [{ entity: "sensor.missing", color: "#00f", color_rules: [{ conditions: gate, color: "#f00" }] }],
     });
-    const missingDefault = color();
-    return [first, hidden, preview, restored, missingDefault];
+    const missingSlot = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelector<HTMLElement>(".state-value");
+    const missingDisplays = () => card.shadowRoot.querySelector("multi-entity-tile-renderer")!.renderRoot.querySelectorAll("state-display").length;
+    const missingDefault = [missingDisplays(), missingSlot()?.style.color];
+    // Entity appears -> state-display mounts and applies matching condition color.
+    card.hass = { ...hass, states: { ...hass.states, "sensor.missing": { entity_id: "sensor.missing", state: "ok" } } };
+    const appeared = [missingDisplays(), color(), missingSlot()?.style.color];
+    // Entity disappears -> state-display detaches cleanly without throwing and restores default color on placeholder.
+    card.hass = hass;
+    const disappeared = [missingDisplays(), missingSlot()?.style.color];
+    return { first, hidden, preview, restored, missingDefault, appeared, disappeared };
   });
-  assert.deepEqual(result, ["rgb(0, 255, 0)", "hidden", "rgb(0, 0, 255)", "rgb(0, 255, 0)", "rgb(0, 0, 255)"]);
+  assert.deepEqual(result, {
+    first: "rgb(0, 255, 0)",
+    hidden: "hidden",
+    preview: "rgb(0, 0, 255)",
+    restored: "rgb(0, 255, 0)",
+    missingDefault: [0, "rgb(0, 0, 255)"],
+    appeared: [1, "rgb(255, 0, 0)", ""],
+    disappeared: [0, "rgb(0, 0, 255)"],
+  });
 });
 
 test("state colors editor manages HA condition rules, active indicator, missing warnings and cleanup", async () => {
