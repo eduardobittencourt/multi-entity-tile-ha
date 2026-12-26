@@ -780,15 +780,45 @@ test("legacy controls dispatch the correct services and more-info target alongsi
     card.addEventListener("hass-more-info", ({ detail }) => targets.push(detail.entityId));
     card.setConfig(config);
     card.hass = hass;
-    document.body.append(card);
+    const host = document.createElement("div");
+    host.style.width = "300px";
+    host.append(card);
+    document.body.append(host);
     await customElements.whenDefined("multi-entity-tile-renderer");
     const renderer = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
-    const wrappers = renderer.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature");
+    const wrappers = Array.from(renderer.shadowRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature"));
     for (const wrapper of wrappers) wrapper.shadowRoot.querySelector("ha-control-button")?.click();
-    const legacyStyle = wrappers[0]!.shadowRoot.querySelector("style")?.textContent ?? "";
     const wrapper = window.requireFixture(wrappers[2], "native feature wrapper");
     const native = window.requireFixture(wrapper.shadowRoot.querySelector("hui-card-feature"), "native feature");
-    return { calls, targets, native: native.context.entity_id, stretchesLegacyButton: legacyStyle.includes("ha-control-button { width: 100%; }") };
+
+    // Verify rendered ha-control-button stretches beyond its 40px default to match its grid column across layouts.
+    const measureLayout = (extra: Partial<CardConfig>) => {
+      card.setConfig({ ...config, ...extra });
+      const active = card.shadowRoot.querySelector<FixtureElement>("multi-entity-tile-renderer")!;
+      const featuresEl = active.renderRoot.querySelector<FixtureElement>('hui-card-features[slot="features"]')!;
+      const cols = featuresEl.columns;
+      if (cols === 2) featuresEl.style.gridTemplateColumns = "repeat(2, minmax(0px, 1fr))";
+      const legacyButtons = Array.from(active.renderRoot.querySelectorAll<FixtureElement>("multi-entity-tile-feature"))
+        .flatMap((item) => {
+          const button = item.shadowRoot.querySelector("ha-control-button");
+          return button ? [{ item, button }] : [];
+        });
+      return {
+        count: legacyButtons.length,
+        allFillColumn: legacyButtons.every(({ item, button }) => {
+          const colWidth = Math.round(item.getBoundingClientRect().width);
+          const btnWidth = Math.round(button.getBoundingClientRect().width);
+          return colWidth > 40 && btnWidth === colWidth;
+        }),
+      };
+    };
+    const layouts = {
+      inline: measureLayout({ features_position: "inline", features_columns: 3 }),
+      bottom: measureLayout({ features_position: "bottom", features_columns: 2 }),
+      vertical: measureLayout({ vertical: true, features_columns: 2 }),
+    };
+    host.remove();
+    return { calls, targets, native: native.context.entity_id, layouts };
   });
   assert.deepEqual(result, {
     calls: [
@@ -799,7 +829,11 @@ test("legacy controls dispatch the correct services and more-info target alongsi
     ],
     targets: ["sensor.progress"],
     native: "light.desk",
-    stretchesLegacyButton: true,
+    layouts: {
+      inline: { count: 5, allFillColumn: true },
+      bottom: { count: 5, allFillColumn: true },
+      vertical: { count: 5, allFillColumn: true },
+    },
   });
 });
 

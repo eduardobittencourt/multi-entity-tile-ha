@@ -111,7 +111,7 @@ customElements.define("hui-tile-card", class extends HTMLElement {
   constructor() {
     super();
     this.renderRoot = this.attachShadow({ mode: "open" });
-    this.renderRoot.innerHTML = '<ha-tile-info></ha-tile-info><hui-card-features slot="features"></hui-card-features>';
+    this.renderRoot.innerHTML = '<style>hui-card-features { display: grid; }</style><ha-tile-info></ha-tile-info><hui-card-features slot="features"></hui-card-features>';
     this.hassWrites = 0;
   }
 
@@ -187,5 +187,13 @@ customElements.define("state-display", class extends HTMLElement {
 
   get stateObj() {
     return this.#stateObj;
+  }
+});
+
+customElements.define("ha-control-button", class extends HTMLElement {
+  constructor() {
+    super();
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = "<style>:host { display: block; width: 40px; height: 40px; }</style><slot></slot>";
   }
 });
