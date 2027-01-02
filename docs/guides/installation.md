@@ -26,11 +26,12 @@ Multi-Entity Tile is available in the default **Home Assistant Marketplace**
 
 ### Fallback: custom repository link
 
-If the card does not appear in search yet, you can open it directly via
+If the card does not appear in search yet, open it directly via
 [My Home Assistant](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
 or add it manually through **Settings → Marketplace → Add from link** using
 `https://github.com/eduardobittencourt/multi-entity-tile-ha` (category
-**Dashboard**), then follow steps 2–4 above.
+**Dashboard**), then open **Multi-Entity Tile**, select **Install**, and
+follow steps 2–4 above.
 
 ## Manual installation
 
