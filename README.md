@@ -7,7 +7,7 @@
 <p align="center">A Lovelace Tile card with independent entity sources for the icon, title, states, and native Tile features, including visibility conditions for individual states and controls.</p>
 
 [![Validate](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml/badge.svg)](https://github.com/eduardobittencourt/multi-entity-tile-ha/actions/workflows/validate.yml)
-[![Marketplace custom repository](https://img.shields.io/badge/Marketplace-Custom%20repository-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
+[![Marketplace default catalog](https://img.shields.io/badge/Marketplace-Default%20catalog-41BDF5.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
 [![License MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 [Documentation](docs/README.md) · [Releases](https://github.com/eduardobittencourt/multi-entity-tile-ha/releases) · [Changelog](CHANGELOG.md)
@@ -46,12 +46,9 @@
 
 ## Installation
 
-Install through **Settings → Marketplace** as a custom repository in the
-**Dashboard** category.
+Available in the default **Home Assistant Marketplace** (HACS) catalog.
 
-[![Open in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
-
-1. Open the link above or use **Add from link** in the Marketplace, then
+1. Open **Settings → Marketplace**, search for **Multi-Entity Tile**, and
    install the latest release.
 2. If you manage dashboard resources in YAML, add the module URL shown in
    the install dialog. If Home Assistant prompts you to restart, complete
@@ -59,6 +56,11 @@ Install through **Settings → Marketplace** as a custom repository in the
    resources** from the dashboard menu. Then reload your browser.
 3. Add **Multi-Entity Tile** in the dashboard card picker or use
    `type: custom:multi-entity-tile` in YAML.
+
+If you prefer a direct link—or need to add the repository manually as a custom
+**Dashboard** repository fallback—use the button below:
+
+[![Open in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
 
 See [installation](docs/guides/installation.md) for manual `/config/www/` setup
 and [migration notes](docs/guides/migrations.md) for legacy control configs.

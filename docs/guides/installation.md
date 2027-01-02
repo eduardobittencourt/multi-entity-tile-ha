@@ -9,20 +9,28 @@
 
 ## Home Assistant Marketplace (recommended)
 
-1. Open **Settings → Marketplace → Add from link**.
-2. Connect GitHub if prompted, then enter
-   `https://github.com/eduardobittencourt/multi-entity-tile-ha` and select
-   **Dashboard** if asked for a category.
-3. Open **Multi-Entity Tile** and select **Install**.
-4. If you manage dashboard resources in YAML, add the module URL shown in
+Multi-Entity Tile is available in the default **Home Assistant Marketplace**
+(HACS) catalog.
+
+1. Open **Settings → Marketplace**, search for **Multi-Entity Tile**, and
+   select **Install**.
+2. If you manage dashboard resources in YAML, add the module URL shown in
    the install dialog to your YAML resources with `type: module`. The
    Marketplace registers the resource automatically when dashboard resources
    are managed in the UI.
-5. If the `www` folder did not exist when Home Assistant started, complete
+3. If the `www` folder did not exist when Home Assistant started, complete
    the repair under **Settings → System → Repairs** to restart Home Assistant.
    Otherwise, if you edited YAML resources, select **Reload resources** from
    the dashboard menu or run [`lovelace.reload_resources`](https://www.home-assistant.io/actions/lovelace.reload_resources/).
-6. Reload your browser to load the card.
+4. Reload your browser to load the card.
+
+### Fallback: custom repository link
+
+If the card does not appear in search yet, you can open it directly via
+[My Home Assistant](https://my.home-assistant.io/redirect/marketplace_repository/?owner=eduardobittencourt&repository=multi-entity-tile-ha&category=plugin)
+or add it manually through **Settings → Marketplace → Add from link** using
+`https://github.com/eduardobittencourt/multi-entity-tile-ha` (category
+**Dashboard**), then follow steps 2–4 above.
 
 ## Manual installation
 
